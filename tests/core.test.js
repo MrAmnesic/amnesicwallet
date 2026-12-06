@@ -17,6 +17,9 @@
  *   electrum.json       Electrum seeds: Electrum's own test values, and more
  *                       addresses computed with Python (hashlib, bip_utils)
  *
+ * Private keys are checked against the published BIP-84/86 examples and,
+ * everywhere else, by recomputing each address from its private key.
+ *
  * plus the published examples of BIP-84/86/49/44, EIP-55 and BIP-380.
  * Run with `npm test`.
  */
@@ -31,7 +34,12 @@ import {
   parsePath, addressAtPath, DERIVATIONS, deriveWith, derivationChoices, hasAccounts, fillPath, addressKind, findAddress, suggestWords, diagnoseMnemonic,
   readPublicKey, addressesFromXpub, xpubDescriptor, KeyError,
   electrumNormalize, electrumSeedType, electrumSeed, electrumWallet, findElectrumAddress,
+  toWIF, privateKeyText,
 } from '../src/core.js';
+import { secp256k1 } from '@noble/curves/secp256k1.js';
+import { ed25519 } from '@noble/curves/ed25519.js';
+import { keccak_256 as keccak } from '@noble/hashes/sha3.js';
+import { ripemd160 as ripemd } from '@noble/hashes/legacy.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { base58, createBase58check } from '@scure/base';
 
@@ -771,6 +779,92 @@ group('Watch-only — addresses from an account xpub, ypub or zpub (embit / bip_
   eq(electrumWallet(ELECTRUM.official.types[3].words).computed, false, '2FA seeds are recognised, not computed');
   eq(electrumSeedType(''), '', 'empty text is no seed');
   done(`${ELECTRUM.official.bip32Seeds.length + ELECTRUM.official.wallets.length + ELECTRUM.official.types.length + ELECTRUM.computed.length} seeds, ${n} values`);
+}
+
+
+/* ════════════════════════════════════════════════════════════════ */
+group('Private keys — beside each address of the check');
+{
+  let n = 0;
+  // WIF → [32-byte key, compressed?]
+  const fromWIF = (w) => {
+    const raw = b58c.decode(w);
+    check(raw[0] === 0x80, `WIF version byte of ${w.slice(0, 6)}…`);
+    if (raw.length === 34) { check(raw[33] === 0x01, 'compression flag'); return [raw.slice(1, 33), true]; }
+    check(raw.length === 33, 'WIF length');
+    return [raw.slice(1, 33), false];
+  };
+  // The address a private key gives, on each network, computed here from scratch.
+  const addrFrom = (chain, text, fmt) => {
+    if (chain === 'btc') { const [k] = fromWIF(text); return btcAddressFromPubkey(secp256k1.getPublicKey(k, true), fmt); }
+    if (chain === 'eth' || chain === 'trx') {
+      check(chain === 'eth' ? /^0x[0-9a-f]{64}$/.test(text) : /^[0-9a-f]{64}$/.test(text), `${chain} key format`);
+      return { pub: secp256k1.getPublicKey(hex(text.replace(/^0x/, '')), true) };
+    }
+    const full = base58.decode(text);
+    eq(full.length, 64, 'Solana secret key: 64 bytes');
+    eq(toHex(ed25519.getPublicKey(full.slice(0, 32))), toHex(full.slice(32)), 'Solana secret key: second half is the public key');
+    return base58.encode(full.slice(32));
+  };
+
+  // Published examples: BIP-84 and BIP-86, first receiving address of "abandon … about"
+  const about = mnemonicToSeedSync('abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about');
+  eq(deriveWith(about, 'btc', 'native', 0).privateKey, 'KyZpNDKnfs94vbrwhJneDi77V6jF64PWPF8x5cdJb8ifgg2DUc9d', 'BIP-84 m/84\'/0\'/0\'/0/0');
+  eq(deriveWith(about, 'btc', 'taproot', 0).privateKey, 'KyRv5iFPHG7iB5E4CqvMzH3WFJVhbfYK4VY7XAedd9Ys69mEsPLQ', 'BIP-86 m/86\'/0\'/0\'/0/0');
+  eq(deriveBTCMany(HDKey.fromMasterSeed(about), 'native', 1, 1, 0, 0, true)[0].privateKey, 'Kxpf5b8p3qX56DKEe5NqWbNUP9MnqoRFzZwHRtsFqhzuvUJsYZCy', 'BIP-84 m/84\'/0\'/0\'/0/1');
+  eq(deriveBTCMany(HDKey.fromMasterSeed(about), 'native', 0, 1)[0].privateKey, undefined, 'without withKeys, no private key');
+  eq(toWIF(hex('0c28fca386c7a227600b2fe50b7cae11ec86d3bf1fbe471be89827e19d72aa1d'), false), '5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ', 'uncompressed WIF (Bitcoin wiki example)');
+  throws(() => toWIF(new Uint8Array(31)), 'a key that is not 32 bytes is refused');
+
+  // Every derivation button of every network: the private key gives back the address
+  for (const v of PATHS.seeds) {
+    const seed = mnemonicToSeedSync(v.mnemonic, v.passphrase);
+    for (const account of [0, 3]) {
+      for (const chain of ['btc', 'eth', 'trx', 'sol']) {
+        for (const d of DERIVATIONS[chain]) {
+          const r = deriveWith(seed, chain, d.id, account);
+          if (d.cross) {
+            for (const x of r.cross) for (const a of x.addresses) { eq(addrFrom('btc', x.privateKey, a.format), a.address, `cross ${x.path} ${a.format}`); n++; }
+            continue;
+          }
+          if (chain === 'btc') eq(addrFrom('btc', r.privateKey, d.fmt), r.address, `btc/${d.id}`);
+          else if (chain === 'sol') eq(addrFrom('sol', r.privateKey), r.address, `sol/${d.id}`);
+          else {
+            const { pub } = addrFrom(chain, r.privateKey);
+            const back = privateKeyText(chain, hex(r.privateKey.replace(/^0x/, '')));
+            eq(back, r.privateKey, `${chain}/${d.id} key text round trip`);
+            const ethOf = (p) => '0x' + toHex(keccak(secp256k1.Point.fromBytes(p).toBytes(false).slice(1)).slice(-20));
+            const got = chain === 'eth' ? toChecksumAddress(ethOf(pub)) : b58c.encode(Uint8Array.from([0x41, ...hex(ethOf(pub).slice(2))]));
+            eq(got, r.address, `${chain}/${d.id}`);
+          }
+          n++;
+        }
+      }
+    }
+    // More addresses, receiving and change
+    const master = HDKey.fromMasterSeed(seed);
+    for (const fmt of ['native', 'taproot', 'p2sh', 'legacy']) {
+      for (const a of deriveBTCMany(master, fmt, 0, 5, 1, 1, true)) { eq(addrFrom('btc', a.privateKey, fmt), a.address, `${fmt} ${a.path}`); n++; }
+    }
+  }
+
+  // Electrum: standard, Segwit (p2wpkh: prefix, as Electrum exports it) and 1.x (uncompressed)
+  for (const v of ELECTRUM.official.wallets) {
+    const w = electrumWallet(v.words, v.passphrase || '');
+    for (const change of [0, 1]) {
+      for (const a of w.addresses(change, 0, 3, true)) {
+        let text = a.privateKey;
+        if (w.type === 'segwit') { check(text.startsWith('p2wpkh:'), 'Segwit key has the p2wpkh: prefix'); text = text.slice(7); }
+        const [k, compressed] = fromWIF(text);
+        eq(compressed, w.type !== 'old', `${w.type}: compressed key`);
+        const pub = secp256k1.getPublicKey(k, compressed);
+        const got = compressed ? btcAddressFromPubkey(pub, w.format) : b58c.encode(Uint8Array.from([0x00, ...ripemd(sha256(pub))]));
+        eq(got, a.address, `Electrum ${w.type} ${a.path}`); n++;
+      }
+    }
+    eq(w.addresses(0, 0, 1)[0].privateKey, undefined, `Electrum ${w.type}: no key without withKeys`);
+  }
+  done(`${n} private keys`);
 }
 
 /* ════════════════════════════════════════════════════════════════ */

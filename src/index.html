@@ -749,6 +749,14 @@
     .more-idx { font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); min-width: 26px; }
     .more-addr { font-family: var(--font-mono); font-size: 11px; word-break: break-all; flex: 1; }
 
+    /* ── Private keys (Check tab) ── */
+    .pk-value { color: var(--text-dim); letter-spacing: 1px; }
+    .pk-value.pk-shown { color: var(--danger-text); letter-spacing: 0; }
+    .pk-small .pk-value { font-size: 11px; padding: 5px 8px; }
+    .more-row.has-pk { flex-wrap: wrap; }
+    .more-row.has-pk .pk-row { flex: 1 1 100%; margin-left: 35px; }
+    @media (max-width: 420px) { .more-row.has-pk .pk-row { margin-left: 0; } }
+
     /* ── Accounts and derivation paths (Check tab) ── */
     .acct-bar { display: flex; align-items: center; justify-content: center; gap: 12px; }
     .acct-label { font-weight: 700; font-size: 14px; }

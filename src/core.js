@@ -358,6 +358,32 @@ function b58check(version, payload) {
 
 const hash160 = (b) => ripemd160(sha256(b));
 
+/* Wallet Import Format: 0x80, the 32-byte key, 0x01 for a compressed
+   public key, in Base58Check. Every BIP-32 address uses the compressed key;
+   only Electrum 1.x addresses use the uncompressed one. */
+export function toWIF(priv, compressed = true) {
+  if (!(priv instanceof Uint8Array) || priv.length !== 32) throw new Error('invalid private key');
+  return b58check(0x80, compressed ? Uint8Array.from([...priv, 0x01]) : priv);
+}
+
+/* A private key written as the wallets of each network import it:
+   Bitcoin WIF; Ethereum 0x + hex (MetaMask); TRON hex without 0x
+   (TronLink); Solana the 64-byte secret key, private ‖ public, in Base58
+   (Phantom, Solflare). */
+export function privateKeyText(chain, priv) {
+  if (chain === 'btc') return toWIF(priv);
+  if (chain === 'eth') return '0x' + toHex(priv);
+  if (chain === 'trx') return toHex(priv);
+  if (chain === 'sol') {
+    const full = new Uint8Array(64);
+    full.set(priv, 0); full.set(ed25519.getPublicKey(priv), 32);
+    const out = base58.encode(full);
+    full.fill(0);
+    return out;
+  }
+  throw new Error('INVALID_CHAIN');
+}
+
 /* BIP-341 key-path-only output key: Q = P + H_TapTweak(P)·G.
    The internal key is taken with even Y, as the standard requires. */
 function taprootOutputKey(compressedPubkey) {
@@ -405,12 +431,15 @@ export function deriveBTC(master, format, index = 0, account = 0) {
 }
 
 /* change = 1 gives the change addresses, where wallets send what is left
-   of a payment. */
-export function deriveBTCMany(master, format, from, count, change = 0, account = 0) {
+   of a payment. withKeys adds each address's private key (WIF). */
+export function deriveBTCMany(master, format, from, count, change = 0, account = 0, withKeys = false) {
   const out = [];
   for (let i = from; i < from + count; i++) {
     const path = btcPath(format, i, change, account);
-    out.push({ index: i, path, address: btcAddressFromPubkey(master.derive(path).publicKey, format) });
+    const node = master.derive(path);
+    const entry = { index: i, path, address: btcAddressFromPubkey(node.publicKey, format) };
+    if (withKeys) entry.privateKey = toWIF(node.privateKey);
+    out.push(entry);
   }
   return out;
 }
@@ -653,6 +682,15 @@ function secpSolAddress(seed, path) {
   return base58.encode(ed25519.getPublicKey(node.privateKey));
 }
 
+/* The private key behind one address of deriveWith(), as 32 raw bytes. */
+function privateKeyAt(seed, chain, d, path) {
+  if (chain === 'sol' && !d.secp) {
+    if (path === null) return new Uint8Array(seed).slice(0, 32);
+    return slip10Ed25519(seed, parsePath(path).map(p => p.index)).key;
+  }
+  return HDKey.fromMasterSeed(new Uint8Array(seed)).derive(pathToString(parsePath(path))).privateKey;
+}
+
 /* The address shown for one derivation of one network and account.
    For Bitcoin's 'cross' derivation, the addresses on each foreign path in
    all four formats. */
@@ -667,8 +705,9 @@ export function deriveWith(seed, chain, derivationId, account = 0) {
       derivation: d, account: acct,
       cross: d.cross.map(c => {
         const path = fillPath(c.path, acct);
-        const pk = secpPubkey(master, path);
-        return { path, used: c.used, addresses: Object.keys(BTC_FORMATS).map(f => ({ format: f, address: btcAddressFromPubkey(pk, f) })) };
+        const node = master.derive(pathToString(parsePath(path)));
+        return { path, used: c.used, privateKey: toWIF(node.privateKey),
+          addresses: Object.keys(BTC_FORMATS).map(f => ({ format: f, address: btcAddressFromPubkey(node.publicKey, f) })) };
       }),
     };
   }
@@ -676,7 +715,10 @@ export function deriveWith(seed, chain, derivationId, account = 0) {
   let address;
   if (chain === 'sol' && d.secp) address = secpSolAddress(seed, path);
   else address = addressAtPath(seed, chain, path, d.fmt || 'native');
-  return { derivation: d, account: acct, path, address };
+  const priv = privateKeyAt(seed, chain, d, path);
+  const privateKey = privateKeyText(chain, priv);
+  priv.fill(0);
+  return { derivation: d, account: acct, path, address, privateKey };
 }
 
 /* ════════════════════════════════════════════════════════════════
@@ -1009,7 +1051,9 @@ export function electrumWallet(text, passphrase = '') {
     const mpkPoint = secp256k1.Point.BASE.multiply(secexp);
     const mpk = mpkPoint.toBytes(false).slice(1);       // 64 bytes, as Electrum shows it
     x.fill(0);
-    const addresses = (change, from, count) => {
+    // withKeys adds each address's private key: secexp + z, as an
+    // uncompressed WIF (5…), the form Electrum exports for these wallets.
+    const addresses = (change, from, count, withKeys = false) => {
       const out = [];
       for (let n = from; n < from + count; n++) {
         const msg = new TextEncoder().encode(`${n}:${change}:`);
@@ -1017,7 +1061,14 @@ export function electrumWallet(text, passphrase = '') {
         b.set(msg); b.set(mpk, msg.length);
         const z = bigFrom(sha256(sha256(b))) % N_SECP;
         const pub = mpkPoint.add(secp256k1.Point.BASE.multiply(z)).toBytes(false);
-        out.push({ index: n, change, path: `Electrum 1.x, ${change ? 'change' : 'receiving'} #${n}`, address: b58check(0x00, hash160(pub)) });
+        const entry = { index: n, change, path: `Electrum 1.x, ${change ? 'change' : 'receiving'} #${n}`, address: b58check(0x00, hash160(pub)) };
+        if (withKeys) {
+          const k = (secexp + z) % N_SECP;
+          const priv = Uint8Array.from(k.toString(16).padStart(64, '0').match(/../g).map(h => parseInt(h, 16)));
+          entry.privateKey = toWIF(priv, false);
+          priv.fill(0);
+        }
+        out.push(entry);
       }
       return out;
     };
@@ -1027,10 +1078,15 @@ export function electrumWallet(text, passphrase = '') {
   const root = HDKey.fromMasterSeed(electrumSeed(text, passphrase));
   const acct = t.base === 'm' ? root : root.derive(t.base);
   const branch = [acct.deriveChild(0), acct.deriveChild(1)];
-  const addresses = (change, from, count) => {
+  // withKeys adds each address's private key as Electrum exports it: a WIF,
+  // with the "p2wpkh:" prefix for a Segwit wallet.
+  const addresses = (change, from, count, withKeys = false) => {
     const out = [];
     for (let i = from; i < from + count; i++) {
-      out.push({ index: i, change, path: `${t.base}/${change}/${i}`, address: btcAddressFromPubkey(branch[change].deriveChild(i).publicKey, t.format) });
+      const node = branch[change].deriveChild(i);
+      const entry = { index: i, change, path: `${t.base}/${change}/${i}`, address: btcAddressFromPubkey(node.publicKey, t.format) };
+      if (withKeys) entry.privateKey = (type === 'segwit' ? 'p2wpkh:' : '') + toWIF(node.privateKey);
+      out.push(entry);
     }
     return out;
   };

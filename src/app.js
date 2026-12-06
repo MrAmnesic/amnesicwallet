@@ -1101,7 +1101,7 @@ function computeVfCard(id) {
   const d = r.derivation;
   if (id === 'btc' && d.fmt) {
     const master = HDKey.fromMasterSeed(new Uint8Array(vfSeed));
-    if (c.extra) c.extra = deriveBTCMany(master, d.fmt, 0, c.extra.length, c.change, c.acct);
+    if (c.extra) c.extra = deriveBTCMany(master, d.fmt, 0, c.extra.length, c.change, c.acct, true);
     r.watch = btcAccountInfo(vfSeed, d.fmt, c.acct);
   } else if (id === 'btc') c.extra = null;
   return r;
@@ -1111,11 +1111,54 @@ function copyButton(text) {
   return `<button class="btn btn-icon btn-copy-addr" data-addr="${escapeHtml(text)}" title="Copy">📋</button>`;
 }
 
+/* A private key, beside its address in the check: masked until asked, with
+   its own copy button. The key is kept in data-pk and only put in the text
+   of the page while it is shown. */
+const PK_MASK = '•'.repeat(24);
+function privKeyHTML(pk, small = false) {
+  return `<div class="addr-copy-row pk-row${small ? ' pk-small' : ''}">
+    <code class="detail-value pk-value" data-pk="${escapeHtml(pk)}">${PK_MASK}</code>
+    <button class="btn btn-icon pk-toggle" title="Show the private key" aria-label="Show the private key">👁️</button>
+    <button class="btn btn-icon pk-copy" title="Copy the private key" aria-label="Copy the private key">📋</button>
+  </div>`;
+}
+
+if (!window.__pkWired) {
+  window.__pkWired = true;
+  document.addEventListener('click', async (ev) => {
+    const toggle = ev.target.closest?.('.pk-toggle');
+    const copy = ev.target.closest?.('.pk-copy');
+    if (!toggle && !copy) return;
+    const code = (toggle || copy).parentElement.querySelector('.pk-value');
+    if (!code) return;
+    if (toggle) {
+      const show = !code.classList.contains('pk-shown');
+      code.classList.toggle('pk-shown', show);
+      code.textContent = show ? code.dataset.pk : PK_MASK;
+      toggle.textContent = show ? '🙈' : '👁️';
+      toggle.title = show ? 'Hide the private key' : 'Show the private key';
+      toggle.setAttribute('aria-label', toggle.title);
+      if (show) showToast('Private key in the clear. Check that nobody is watching.', 'info');
+      return;
+    }
+    try { await copyToClipboard(code.dataset.pk); showToast('Private key copied. Whoever has it can spend from this address.', 'success'); }
+    catch (_) { showToast('Copy failed', 'error'); }
+  });
+}
+
 function wireCopyButtons(root) {
   root.querySelectorAll('.btn-copy-addr').forEach(b => b.addEventListener('click', async (ev) => {
     try { await copyToClipboard(ev.currentTarget.dataset.addr); showToast('Address copied.', 'success'); } catch (_) {}
   }));
 }
+
+/* How each network's private key is written, and where it is imported. */
+const PK_FORMAT = {
+  btc: 'WIF format. In Electrum, write <code>p2wpkh:</code> before it for a bc1q… address and <code>p2wpkh-p2sh:</code> for a 3… one; a Taproot key (bc1p…) goes into Bitcoin Core as <code>tr(…)</code>, or into Sparrow with <em>Sweep private key</em>.',
+  eth: 'Hexadecimal: MetaMask and the other EVM wallets import it (<em>Import account</em>).',
+  trx: 'Hexadecimal: TronLink imports it (<em>Import wallet → Private key</em>).',
+  sol: 'Base58, 64 bytes: Phantom, Solflare and Backpack import it (<em>Import private key</em>).',
+};
 
 function vfCardHTML(id) {
   const chain = CHAINS.find(c => c.id === id);
@@ -1146,6 +1189,8 @@ function vfCardHTML(id) {
       <div class="ap-row">
         <div class="ap-top"><span class="detail-label">Derivation path</span><code class="path-value">${escapeHtml(x.path)}</code></div>
         <div class="hint">${escapeHtml(x.used)}</div>
+        <div class="detail-label" style="margin-top:4px">Private key — the same for all four formats</div>
+        ${privKeyHTML(x.privateKey, true)}
         ${x.addresses.map(a => `
           <div class="more-row"><span class="ap-fmt">${escapeHtml(BTC_FORMATS[a.format].label)}</span>
             <code class="more-addr">${escapeHtml(a.address)}</code>${copyButton(a.address)}</div>`).join('')}
@@ -1164,10 +1209,11 @@ function vfCardHTML(id) {
           : 'The addresses you give out to receive, in order.'}</p>
         <div class="more-list">
           ${c.extra.map(a => `
-            <div class="more-row">
+            <div class="more-row has-pk">
               <span class="more-idx">#${a.index}</span>
               <code class="more-addr">${escapeHtml(a.address)}<br><span class="path-value" style="font-size:10px">${escapeHtml(a.path)}</span></code>
               ${copyButton(a.address)}
+              ${privKeyHTML(a.privateKey, true)}
             </div>`).join('')}
         </div>
         <div class="ov-row" style="margin-top:10px">
@@ -1191,6 +1237,8 @@ function vfCardHTML(id) {
         <div class="addr-copy-row"><code class="detail-value addr-value">${escapeHtml(r.address)}</code>${copyButton(r.address)}</div>
       </div>
       <div class="detail-row"><span class="detail-label">Derivation path</span><code class="detail-value path-value">${r.path === null ? 'none — first 32 bytes of the seed' : escapeHtml(r.path)}</code></div>
+      <div class="detail-row"><span class="detail-label">Private key</span>${privKeyHTML(r.privateKey)}
+        <span class="hint">${PK_FORMAT[id]}</span></div>
     </div>
     <div class="address-qr" id="vfqr-${id}"><div class="qr-loading">Generating the QR…</div></div>
     ${btcList}`;
@@ -1223,14 +1271,14 @@ function renderVfCard(id) {
   const fmt = r.derivation.fmt;
   const master = () => HDKey.fromMasterSeed(new Uint8Array(vfSeed));
   el.querySelector('.vf-more')?.addEventListener('click', () => {
-    c.extra = deriveBTCMany(master(), fmt, 0, 10, c.change, c.acct); renderVfCard(id);
+    c.extra = deriveBTCMany(master(), fmt, 0, 10, c.change, c.acct, true); renderVfCard(id);
   });
   el.querySelector('.vf-more2')?.addEventListener('click', () => {
-    c.extra = c.extra.concat(deriveBTCMany(master(), fmt, c.extra.length, 10, c.change, c.acct)); renderVfCard(id);
+    c.extra = c.extra.concat(deriveBTCMany(master(), fmt, c.extra.length, 10, c.change, c.acct, true)); renderVfCard(id);
   });
   el.querySelectorAll('.vf-branch .seg-btn').forEach(b => b.addEventListener('click', () => {
     c.change = +b.dataset.c;
-    c.extra = deriveBTCMany(master(), fmt, 0, Math.max(10, c.extra ? c.extra.length : 10), c.change, c.acct);
+    c.extra = deriveBTCMany(master(), fmt, 0, Math.max(10, c.extra ? c.extra.length : 10), c.change, c.acct, true);
     renderVfCard(id);
   }));
 }
@@ -1314,7 +1362,7 @@ function openElectrum(raw, pass, alsoBip39) {
   vfSource = { raw, pass };
   vfSeed = null; vfResults = null; vfFind = null; vfCards = newVfCards(); vfAlsoElectrum = '';
   vfMnemonic = electrumNormalize(raw);
-  vfElectrum = { wallet, change: 0, list: wallet.computed === false ? null : wallet.addresses(0, 0, 10), alsoBip39, find: null };
+  vfElectrum = { wallet, change: 0, list: wallet.computed === false ? null : wallet.addresses(0, 0, 10, true), alsoBip39, find: null };
   renderApp();
   showToast(`Electrum seed recognised: ${wallet.label}.`, 'success');
 }
@@ -1335,7 +1383,7 @@ function electrumHTML() {
       <div class="warn-box">These words are an <strong>Electrum 2FA</strong> seed: a wallet that Electrum shares with the TrustedCoin service, two keys out of three. Its addresses also depend on TrustedCoin's keys, and this program does not compute them. Open the words in <strong>Electrum</strong> — on a computer without a connection, if you only want to see the addresses.</div>
     </div>`;
   }
-  const first = w.addresses(0, 0, 1)[0];
+  const first = w.addresses(0, 0, 1, true)[0];
   const f = e.find || {};
   let findOut = '';
   if (f.error) findOut = `<div class="warn-box">${f.error}</div>`;
@@ -1344,6 +1392,7 @@ function electrumHTML() {
   return `
     <div class="card">
       <div class="card-header"><span class="step-badge">✓</span><h2>Electrum seed — ${escapeHtml(w.label)}</h2></div>
+      ${PK_WARNING}
       <p class="hint" style="margin-bottom:14px">These words are a seed in <strong>Electrum's own format</strong>, not BIP-39: they are read here as Electrum reads them. ${escapeHtml(t.note)}. An Electrum seed holds <strong>Bitcoin only</strong>${others ? ': the other networks you selected do not apply' : ''}. Other programs show these addresses only if they can read Electrum seeds.</p>
       ${bip39Note}
       <div class="addresses-list"><div class="address-item">
@@ -1353,6 +1402,8 @@ function electrumHTML() {
             <div class="addr-copy-row"><code class="detail-value addr-value">${escapeHtml(first.address)}</code>${copyButton(first.address)}</div>
           </div>
           <div class="detail-row"><span class="detail-label">Derivation path</span><code class="detail-value path-value">${escapeHtml(first.path)}</code></div>
+          <div class="detail-row"><span class="detail-label">Private key</span>${privKeyHTML(first.privateKey)}
+            <span class="hint">${w.type === 'old' ? 'Uncompressed WIF (5…), as Electrum exports it for these wallets.' : w.type === 'segwit' ? 'WIF with the <code>p2wpkh:</code> prefix, as Electrum exports and imports it.' : 'WIF format, as Electrum exports and imports it.'}</span></div>
         </div>
         <div class="address-qr" id="el-qr"><div class="qr-loading">Generating the QR…</div></div>
         <div class="btc-more">
@@ -1365,10 +1416,11 @@ function electrumHTML() {
             : 'The addresses you give out to receive, in order.'}</p>
           <div class="more-list">
             ${e.list.map(a => `
-              <div class="more-row">
+              <div class="more-row has-pk">
                 <span class="more-idx">#${a.index}</span>
                 <code class="more-addr">${escapeHtml(a.address)}<br><span class="path-value" style="font-size:10px">${escapeHtml(a.path)}</span></code>
                 ${copyButton(a.address)}
+                ${privKeyHTML(a.privateKey, true)}
               </div>`).join('')}
           </div>
           <div class="ov-row" style="margin-top:10px"><button class="btn btn-ghost btn-small" id="el-more">Show 10 more</button></div>
@@ -1420,11 +1472,11 @@ function renderElectrumResults(box) {
   })();
   box.querySelectorAll('.el-branch .seg-btn').forEach(b => b.addEventListener('click', () => {
     e.change = +b.dataset.c;
-    e.list = e.wallet.addresses(e.change, 0, Math.max(10, e.list.length));
+    e.list = e.wallet.addresses(e.change, 0, Math.max(10, e.list.length), true);
     renderElectrumResults(box);
   }));
   document.getElementById('el-more')?.addEventListener('click', () => {
-    e.list = e.list.concat(e.wallet.addresses(e.change, e.list.length, 10));
+    e.list = e.list.concat(e.wallet.addresses(e.change, e.list.length, 10, true));
     renderElectrumResults(box);
   });
   document.getElementById('el-find-go')?.addEventListener('click', () => {
@@ -1439,6 +1491,8 @@ function renderElectrumResults(box) {
   });
 }
 
+const PK_WARNING = `<div class="warn-box" style="margin-bottom:16px">🔑 Next to each address is its <strong>private key</strong>, masked: press 👁️ to see it. It is the key to the funds of <strong>that single address</strong>: whoever has it can spend them. Never share it, and import it only into a wallet you trust.</div>`;
+
 function renderVfResults() {
   const box = document.getElementById('vf-results');
   if (vfElectrum) { if (box) renderElectrumResults(box); return; }
@@ -1449,6 +1503,7 @@ function renderVfResults() {
       ${vfAlsoElectrum ? `<div class="note-box" style="margin-bottom:14px">These words are <strong>also an Electrum seed</strong> (${escapeHtml(ELECTRUM_TYPES[vfAlsoElectrum].label)}), which gives different addresses. If they were made by Electrum, look at those.
         <div style="margin-top:8px"><button class="btn btn-outline btn-small" id="vf-as-electrum">Show them as an Electrum seed</button></div></div>` : ''}
       <p class="hint" style="margin-bottom:16px">If they match the ones you expected, the backup is correct. If not, check the passphrase, then try another <strong>account</strong> (− and +) or another <strong>derivation</strong> on that network: wallets do not all follow the same path. Or paste the address below and let the page find it.</p>
+      ${PK_WARNING}
       <div class="addresses-list">
         ${vfSelected.map(id => `<div class="address-item" id="vfc-${id}"></div>`).join('')}
       </div>

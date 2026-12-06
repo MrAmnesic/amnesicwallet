@@ -2,7 +2,7 @@
 
 **Implementation specification, security model and declared limits**
 
-Document version: 2.2 — describes AmnesicWallet 2.2.0
+Document version: 2.3 — describes AmnesicWallet 2.3.0
 
 Reference: `amnesicwallet.html` — SHA-256 hash published with every release, in `SHA256SUMS` and on the official website, [amnesicwallet.com](https://amnesicwallet.com)
 
@@ -238,6 +238,18 @@ These are the paths used when a wallet is **generated**; they do not change.
 
 Two derivations that give the same path for the account shown (for Account 1, `m/44'/60'/0'/0/0` twice) appear once.
 
+**Private keys in the check.** Next to every address the check shows — the main address of each card, Bitcoin's lists of receiving and change addresses, the Bitcoin addresses on the Ethereum and TRON paths, and every address of an Electrum seed — the private key of that address is given, masked until the user asks to see it, with its own copy button. Each is written as the wallets of its network import it:
+
+| Network | Format |
+|---|---|
+| Bitcoin | WIF: Base58Check(0x80 ‖ key ‖ 0x01), the compressed form every BIP-32 address uses. The same key for the four formats of one path |
+| Ethereum | `0x` and 64 hexadecimal digits |
+| TRON | 64 hexadecimal digits |
+| Solana | the 64-byte secret key, ed25519 secret ‖ public key, in Base58 (Phantom, Solflare). For the secp256k1-derived paths, the BIP-32 private key is that ed25519 secret; with no path, the first 32 bytes of the seed |
+| Electrum | WIF as Electrum exports it: Standard plain, Segwit with the `p2wpkh:` prefix, Electrum 1.x uncompressed (Base58Check(0x80 ‖ key), `5…`), the key of address *n* of branch *c* being `k + SHA256d("n:c:" ‖ mpk) mod n` |
+
+These keys are shown only in Check wallet, for a seed the user types; a wallet being generated shows its public addresses only. The tests check the BIP-84 and BIP-86 published keys and, for every derivation, account, list and Electrum type, that each key gives back its address.
+
 **Finding an address.** Given an address of the seed being checked, the program recognises its network and format from its encoding and checksum, and recomputes addresses until it finds it: every derivation above for accounts 1–10 (Solana, Ethereum and TRON: up to 50 accounts or addresses per derivation), and for Bitcoin the first 50 receiving and change addresses of every account in all four purposes, plus the Ethereum and TRON paths, `m/0'/0/i`, `m/0'/1/i` and `m/0'/0'/i'` — about 4,250 addresses. An address outside this range is reported as not found.
 
 ### 4.3 Address construction
@@ -381,7 +393,7 @@ The model does **not** protect against:
 - observation of the screen (video recording, reflections, bystanders);
 - user error in keeping the backups, or loss of the passphrase;
 - vulnerabilities in the browser engine or in the embedded libraries;
-- the clipboard: words copied with the Copy button stay there until overwritten, and some systems keep a clipboard history;
+- the clipboard: words or private keys copied with the Copy button stay there until overwritten, and some systems keep a clipboard history;
 - **memory remanence.** JavaScript offers no way to guarantee that a value is erased: strings are immutable and the garbage collector decides when memory is reused. The program overwrites the buffers it controls, and "Generate a new wallet" drops every secret of the session (wallet, seeds being checked, multisig keys) and removes the hidden frame used for printing (pages are printed from a frame of the page itself, never from a new tab); but only closing the tab — better, shutting down a live system such as Tails — releases everything.
 
 For these reasons the documentation recommends running the tool on a system isolated from the network, preferably booted from removable media without persistence.

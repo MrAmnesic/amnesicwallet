@@ -5,6 +5,19 @@ Notable changes are recorded here, one entry per published version.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.0] — 2026-12
+
+### Added
+- **Check wallet shows the private key of each address.** Next to every
+  address of a seed you type — the address of each network, Bitcoin's
+  receiving and change addresses, the Bitcoin addresses on the Ethereum and
+  TRON paths, and every address of an Electrum seed — is its private key,
+  masked until you press 👁️, with its own copy button. Each is written as
+  the wallets of its network import it: WIF for Bitcoin, hexadecimal for
+  Ethereum (with 0x) and TRON, the 64-byte Base58 secret key for Solana,
+  and Electrum's own export format for Electrum seeds. Generating a wallet
+  still shows its public addresses only.
+
 ## [2.2.0] — 2026-11
 
 ### Added
