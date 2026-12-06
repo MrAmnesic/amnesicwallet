@@ -372,6 +372,15 @@ async function run(browser, engine, device) {
     const got = await page.locator('#vf-results .addr-value').allInnerTexts();
     const want = [v.btc.native[0], v.eth, v.trx, v.sol];
     check(JSON.stringify(got) === JSON.stringify(want), `Check wallet (${label}): the four addresses match the independent values`);
+    const pk = page.locator('#vfc-btc .address-details .pk-value');
+    check(!(await pk.innerText()).match(/[1-9A-HJ-NP-Za-km-z]{20}/), `Check wallet (${label}): the private key is masked at first`);
+    await press(page.locator('#vfc-btc .address-details .pk-toggle'));
+    const wif = await pk.innerText();
+    if (v.mnemonic.endsWith('abandon about') && !v.passphrase) check(wif === 'KyZpNDKnfs94vbrwhJneDi77V6jF64PWPF8x5cdJb8ifgg2DUc9d', 'the private key shown is the one of BIP-84');
+    else check(/^[KL][1-9A-HJ-NP-Za-km-z]{51}$/.test(wif), `Check wallet (${label}): the private key is shown as a WIF`);
+    await press(page.locator('#vfc-btc .address-details .pk-toggle'));
+    check(!(await pk.innerText()).includes(wif), 'pressed again, it is masked');
+    check(await page.locator('#vf-results .pk-value').count() === 4, 'one private key per network');
     await press(page.locator('#vfc-eth .help-dot[data-help="evm"]'));
     check((await page.locator('#help-pop').innerText()).includes('EVM-compatible'), 'the "?" next to the EVM networks explains them');
     await page.keyboard.press('Escape');
@@ -432,6 +441,7 @@ async function run(browser, engine, device) {
     await press(card('btc').locator('.vf-more'));
     await press(card('btc').locator('.vf-branch .seg-btn[data-c="1"]'));
     const change = await card('btc').locator('.more-list .more-addr').first().innerText();
+    check(await card('btc').locator('.more-list .more-row .pk-value').count() === 10, 'each address of the list has its private key');
     check(change.startsWith(v.change['native/1/1'][0]), 'account 2, first change address');
     await press(card('btc').locator('.der-seg .seg-btn[data-der="cross"]'));
     check((await card('btc').innerText()).includes(at('btc', "m/44'/60'/0'/0/{n}", 1).addresses.native), "Bitcoin on Ethereum's path");
@@ -454,6 +464,8 @@ async function run(browser, engine, device) {
     check(await page.locator('#vf-results .addr-value').first().innerText() === el.receiving[0], "its first address is the one Electrum's tests give");
     await press(page.locator('.el-branch .seg-btn[data-c="1"]'));
     check((await page.locator('.more-list .more-addr').first().innerText()).startsWith(el.change[0]), 'and its first change address');
+    await press(page.locator('.more-list .more-row .pk-toggle').first());
+    check((await page.locator('.more-list .more-row .pk-value').first().innerText()).startsWith('p2wpkh:'), 'an Electrum Segwit key is shown as Electrum writes it');
     await noteLayout('check wallet, Electrum');
     await press(page.locator('#vf-clear'));
   }
