@@ -5,6 +5,15 @@ Notable changes are recorded here, one entry per published version.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.1] — 2026-12
+
+### Fixed
+- **Check wallet keeps what you typed.** Once the addresses are shown, the
+  words, the passphrase and the networks chosen stay in their boxes instead
+  of being emptied, so you can change one word, the passphrase or a network
+  and press *Show the addresses* again. *Remove from the page* still empties
+  them all.
+
 ## [2.3.0] — 2026-12
 
 ### Added
