@@ -372,6 +372,9 @@ async function run(browser, engine, device) {
     const got = await page.locator('#vf-results .addr-value').allInnerTexts();
     const want = [v.btc.native[0], v.eth, v.trx, v.sol];
     check(JSON.stringify(got) === JSON.stringify(want), `Check wallet (${label}): the four addresses match the independent values`);
+    check((await page.locator('#vf-words').inputValue()) === v.mnemonic, `Check wallet (${label}): the words stay in their box`);
+    check((await page.locator('#vf-pass').inputValue()) === v.passphrase, `Check wallet (${label}): the passphrase stays in its box`);
+    check(await page.locator('#vf-chk-sol').isChecked(), `Check wallet (${label}): the networks chosen stay chosen`);
     const pk = page.locator('#vfc-btc .address-details .pk-value');
     check(!(await pk.innerText()).match(/[1-9A-HJ-NP-Za-km-z]{20}/), `Check wallet (${label}): the private key is masked at first`);
     await press(page.locator('#vfc-btc .address-details .pk-toggle'));
@@ -461,6 +464,7 @@ async function run(browser, engine, device) {
     await press(page.locator('#vf-go'));
     await page.locator('#vf-results .addr-value').first().waitFor();
     check((await page.locator('#vf-results h2').first().innerText()).includes('Electrum seed — Segwit'), 'an Electrum seed is recognised');
+    check((await page.locator('#vf-words').inputValue()) === el.words, 'the Electrum words stay in their box');
     check(await page.locator('#vf-results .addr-value').first().innerText() === el.receiving[0], "its first address is the one Electrum's tests give");
     await press(page.locator('.el-branch .seg-btn[data-c="1"]'));
     check((await page.locator('.more-list .more-addr').first().innerText()).startsWith(el.change[0]), 'and its first change address');

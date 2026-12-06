@@ -942,19 +942,19 @@ function renderVerifyTab() {
         <label class="config-label">Your words
           <span class="hint">12, 15, 18, 21 or 24 words, separated by spaces. Capitals don't matter. Seeds made by Electrum, which has a format of its own, are recognised too.</span>
         </label>
-        <textarea id="vf-words" class="inp" rows="3" placeholder="word1 word2 word3 …" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
+        <textarea id="vf-words" class="inp" rows="3" placeholder="word1 word2 word3 …" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">${vfSource ? escapeHtml(vfSource.raw) : ''}</textarea>
 
         <label class="config-label" style="margin-top:14px">Passphrase, if you used one
           <span class="hint">The "25th word". Leave it empty if you never set one: with or without it, the addresses change completely.</span>
         </label>
-        <input type="password" id="vf-pass" class="inp" autocomplete="off">
+        <input type="password" id="vf-pass" class="inp" autocomplete="off" value="${vfSource ? escapeHtml(vfSource.pass) : ''}">
 
         <div class="config-row" style="margin-top:18px">
           <label class="config-label">Which networks do you want to check?</label>
           <div class="chain-grid" style="margin-top:8px">
             ${CHAINS.map(c => `
               <label class="chain-option">
-                <input type="checkbox" id="vf-chk-${c.id}" value="${c.id}" ${c.id === 'btc' ? 'checked' : ''} />
+                <input type="checkbox" id="vf-chk-${c.id}" value="${c.id}" ${vfSelected.includes(c.id) ? 'checked' : ''} />
                 <div class="chain-box"><span class="chain-icon">${chainLogo(c.id)}</span><span class="chain-name">${c.name}</span><span class="chain-tag">${c.tag}</span></div>
               </label>`).join('')}
           </div>
@@ -1360,6 +1360,7 @@ function openElectrum(raw, pass, alsoBip39) {
   }
   err.innerHTML = '';
   vfSource = { raw, pass };
+  if (vfSelectedChains().length) vfSelected = vfSelectedChains();   // kept on screen when the page is redrawn
   vfSeed = null; vfResults = null; vfFind = null; vfCards = newVfCards(); vfAlsoElectrum = '';
   vfMnemonic = electrumNormalize(raw);
   vfElectrum = { wallet, change: 0, list: wallet.computed === false ? null : wallet.addresses(0, 0, 10, true), alsoBip39, find: null };
