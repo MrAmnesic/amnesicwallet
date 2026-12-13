@@ -2528,15 +2528,24 @@ body{font-family:'Courier New',monospace;background:#fff;color:#000}
 }
 
 /* The Seed Card as plain text, saved where the browser saves downloads:
-   the same words, numbered, with no grid. The file is made in the page
-   (a data: link) — nothing is sent anywhere. */
+   the words on a single line, separated by spaces, with no numbers, so the
+   line can be copied and pasted as it is into a wallet. The file is made in
+   the page (a data: link) — nothing is sent anywhere. */
 function handleSaveSeedTxt(src) {
-  // One block of words, or (src.list) every part or sheet, one after the other.
+  // One block of words, or (src.list) every part or sheet, one after the
+  // other with a blank line between them. A Classic group keeps, on the line
+  // before its words, which positions of the seed they are; a Shamir part
+  // ends with its number and the verification code.
   const blocks = src ? (src.list || [src]) : [{ words: currentMnemonic }];
-  const block = (m) => m.words.split(' ').map((w, i) => `${String((m.offset || 0) + i + 1).padStart(2, ' ')}  ${w}`).join('\r\n') + '\r\n'
-    + (m.corner ? `\r\n${m.corner}\r\n` : '');
-  const text = 'DOCUMENT\r\n\r\n' + blocks.map(block).join('\r\n\r\n')
-    + (src && src.tail ? `\r\n\r\n${src.tail}\r\n` : '');
+  const block = (m) => {
+    const words = normalizeWords(m.words);
+    const from = (m.offset || 0) + 1;
+    return (m.offset !== undefined ? `Words ${from} to ${from + words.split(' ').length - 1} of the seed\r\n` : '')
+      + words + '\r\n'
+      + (m.corner ? `\r\n${m.corner}\r\n` : '');
+  };
+  const text = blocks.map(block).join('\r\n')
+    + (src && src.tail ? `\r\n${src.tail}\r\n` : '');
   const a = document.createElement('a');
   a.href = 'data:text/plain;charset=utf-8,' + encodeURIComponent(text);
   a.download = 'document.txt';

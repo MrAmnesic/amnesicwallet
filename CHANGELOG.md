@@ -5,6 +5,17 @@ Notable changes are recorded here, one entry per published version.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.2] — 2026-12
+
+### Changed
+- **The words in a .txt file are on a single line, with no numbers.** The
+  file saved with *Save as .txt* holds the words separated by spaces, ready
+  to be copied and pasted as they are into a wallet. The same goes for
+  multisig keys, SLIP-39 sheets and Shamir parts, one line each, with a
+  blank line between them when they are saved together. A Shamir part still
+  ends with its number and verification code, and a Classic group says, on
+  the line before its words, which positions of the seed it holds.
+
 ## [2.3.1] — 2026-12
 
 ### Fixed
