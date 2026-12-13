@@ -2,7 +2,7 @@
 
 **Implementation specification, security model and declared limits**
 
-Document version: 2.3 — describes AmnesicWallet 2.3.1
+Document version: 2.3 — describes AmnesicWallet 2.3.2
 
 Reference: `amnesicwallet.html` — SHA-256 hash published with every release, in `SHA256SUMS` and on the official website, [amnesicwallet.com](https://amnesicwallet.com)
 
@@ -402,7 +402,7 @@ For these reasons the documentation recommends running the tool on a system isol
 
 ## 7. Personal data
 
-The software does not collect, process or transmit personal data. There are no servers, endpoints or recipients. All material lives in the memory of the browser tab for the duration of the session; no cookies or storage entries are created, and no file — except when the user presses *Save as .txt* next to a new wallet's words, a Shamir part, a SLIP-39 sheet or a multisig key (one, or all of them in a single file): those numbered words (with a part's number and verification code; all the keys of a vault end with its descriptor) are then handed to the browser as a download (a `data:` link built in the page), saved wherever the browser saves downloads.
+The software does not collect, process or transmit personal data. There are no servers, endpoints or recipients. All material lives in the memory of the browser tab for the duration of the session; no cookies or storage entries are created, and no file — except when the user presses *Save as .txt* next to a new wallet's words, a Shamir part, a SLIP-39 sheet or a multisig key (one, or all of them in a single file): those words, on a single line separated by spaces and without numbers, so the line can be pasted as it is into a wallet (a part ends with its number and verification code, a Classic group says which positions of the seed it holds, and all the keys of a vault end with its descriptor) are then handed to the browser as a download (a `data:` link built in the page), saved wherever the browser saves downloads.
 
 Printed documents are produced locally. The Seed Card and the address lists carry neutral titles and no program name, to limit what an accidental discovery reveals. Shamir parts and SLIP-39 sheets carry only what is needed to use them years later: their number, the total, the threshold and — for Shamir — the verification code.
 

@@ -233,6 +233,12 @@ async function run(browser, engine, device) {
   check(words.length === 12, 'the seed shows 12 words');
   check(validateMnemonic(mnemonic, wordlist), 'the words form a valid BIP-39 seed');
   await noteLayout('the words');
+  const saveText = async (btn) => {
+    const [d] = await Promise.all([page.waitForEvent('download'), press(btn)]);
+    return fs.readFileSync(await d.path(), 'utf8');
+  };
+  const seedTxt = await saveText(page.locator('#btn-txt-seed'));
+  check(seedTxt === mnemonic + '\r\n', "the seed's .txt is its words on one line, with no numbers, ready to paste");
 
   step = 'checking the backup';
   await press(page.locator('#btn-verify-backup'));
@@ -279,17 +285,13 @@ async function run(browser, engine, device) {
   check(/Verification code: [0-9A-F]{4}/i.test(await page.locator('.ok-box').first().innerText()), 'Shamir wallet: verification code');
   check(await page.locator('.seed-locked').count() === 1 && await page.locator('#btn-split-seed').count() === 0, 'Shamir wallet: complete seed locked, no other split offered');
   await noteLayout('Shamir wallet');
-  const saveText = async (btn) => {
-    const [d] = await Promise.all([page.waitForEvent('download'), press(btn)]);
-    return fs.readFileSync(await d.path(), 'utf8');
-  };
   await press(page.locator('.pc-reveal').first());
   const part1 = (await page.locator('.keys-list .key-block').first().locator('.part-word').allInnerTexts()).map((t) => t.replace(/^\d+\s*/, '').trim());
   const code = (await page.locator('.ok-box').first().innerText()).match(/Verification code: ([0-9A-F]{4})/i)[1];
   const part1Txt = await saveText(page.locator('.pc-txt').first());
-  check(part1Txt.includes(`12  ${part1[11]}`) && part1Txt.trim().endsWith(`1 · ${code}`), "Shamir wallet: a part's .txt has its words and, at the end, its number with the code");
+  check(part1Txt.split('\r\n')[0] === part1.join(' ') && part1Txt.trim().endsWith(`1 · ${code}`), "Shamir wallet: a part's .txt has its words on one line and, at the end, its number with the code");
   const allPartsTxt = await saveText(page.locator('#pc-txt-all'));
-  check([1, 2, 3, 4].every((x) => allPartsTxt.includes(`${x} · ${code}`)) && allPartsTxt.includes(`12  ${part1[11]}`), 'Shamir wallet: all parts in one .txt, each with its number');
+  check([1, 2, 3, 4].every((x) => allPartsTxt.includes(`${x} · ${code}`)) && allPartsTxt.startsWith(part1.join(' ') + '\r\n'), 'Shamir wallet: all parts in one .txt, each with its number');
   await press(page.locator('#pc-metal-all'));
   check((await page.locator('#mt-print').innerText()).includes('4 grids'), 'Shamir wallet: all parts in powers of 2, one grid each');
   await press(page.locator('#mt-close'));
@@ -312,9 +314,9 @@ async function run(browser, engine, device) {
     await press(page.locator('.sl-reveal').first());
     const sheet1 = (await page.locator('.keys-list .key-block').first().locator('.part-word').allInnerTexts()).map((t) => t.replace(/^\d+\s*/, '').trim());
     const sheet1Txt = await saveText(page.locator('.sl-txt').first());
-    check(sheet1.length === 20 && sheet1Txt.includes(` 1  ${sheet1[0]}`) && sheet1Txt.trim().endsWith(`20  ${sheet1[19]}`), "SLIP-39 wallet: a sheet's .txt has its 20 words");
+    check(sheet1.length === 20 && sheet1Txt === sheet1.join(' ') + '\r\n', "SLIP-39 wallet: a sheet's .txt has its 20 words on one line");
     const allSheetsTxt = await saveText(page.locator('#slip-txt-all'));
-    check((allSheetsTxt.match(/^20 {2}\S+/gm) || []).length === 5 && allSheetsTxt.includes(` 1  ${sheet1[0]}`), 'SLIP-39 wallet: all 5 sheets in one .txt');
+    check(allSheetsTxt.split('\r\n').filter((l) => l.split(' ').length === 20).length === 5 && allSheetsTxt.startsWith(sheet1.join(' ') + '\r\n'), 'SLIP-39 wallet: all 5 sheets in one .txt, one line each');
     await press(page.locator('#slip-metal-all'));
     check((await page.locator('#mt-print').innerText()).includes('5 grids'), 'SLIP-39 wallet: all sheets in powers of 2, one grid each');
     await press(page.locator('#mt-close'));
@@ -338,14 +340,14 @@ async function run(browser, engine, device) {
     const key1 = (await page.locator('.keys-list .key-block').first().locator('.part-word').allInnerTexts()).map((t) => t.replace(/^\d+\s*/, '').trim());
     check(validateMnemonic(key1.join(' '), wordlist), 'multisig: a key is a valid BIP-39 seed');
     const key1Txt = await saveText(page.locator('.k-txt').first());
-    check(key1Txt.includes(` 1  ${key1[0]}`) && key1Txt.trim().endsWith(`12  ${key1[11]}`), "multisig: a key's .txt has its 12 words");
+    check(key1Txt === key1.join(' ') + '\r\n', "multisig: a key's .txt has its 12 words on one line");
     const desc = (await page.locator('#msolo-copy-desc').locator('xpath=..').locator('code').innerText()).trim();
     await press(page.locator('.k-xpub').first());
     const key1Xpub = (await page.locator('.k-xpub-box code').first().innerText()).trim();
     const expectXpub = HDKey.fromMasterSeed(mnemonicToSeedSync(key1.join(' '), '')).derive("m/48'/0'/0'/2'").publicExtendedKey;
     check(key1Xpub === expectXpub && desc.includes(expectXpub), "multisig: a key's xpub is shown, is the one its seed gives, and is in the descriptor");
     const allKeysTxt = await saveText(page.locator('#msolo-txt-all'));
-    check((allKeysTxt.match(/^12 {2}\S+/gm) || []).length === 3 && allKeysTxt.trim().endsWith(desc), 'multisig: all keys in one .txt, ending with the descriptor');
+    check(allKeysTxt.split('\r\n').filter((l) => l.split(' ').length === 12).length === 3 && allKeysTxt.startsWith(key1.join(' ') + '\r\n') && allKeysTxt.trim().endsWith(desc), 'multisig: all keys in one .txt, one line each, ending with the descriptor');
     await press(page.locator('.k-metal').first());
     check((await page.locator('.ov-card h3').innerText()).includes('Key 1'), "multisig: a key's powers-of-2 grid");
     await press(page.locator('#mt-close'));
