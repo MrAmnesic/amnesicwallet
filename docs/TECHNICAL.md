@@ -2,7 +2,7 @@
 
 **Implementation specification, security model and declared limits**
 
-Document version: 2.3 — describes AmnesicWallet 2.3.2
+Document version: 2.4 — describes AmnesicWallet 2.4.0
 
 Reference: `amnesicwallet.html` — SHA-256 hash published with every release, in `SHA256SUMS` and on the official website, [amnesicwallet.com](https://amnesicwallet.com)
 
@@ -231,14 +231,16 @@ These are the paths used when a wallet is **generated**; they do not change.
 
 | Network | Derivations offered |
 |---|---|
-| Bitcoin | `m/84'/0'/n'/…`, `m/86'/0'/n'/…`, `m/49'/0'/n'/…`, `m/44'/0'/n'/…`, each with its receiving (`/0/i`) and change (`/1/i`) addresses; and Bitcoin addresses, in the four formats, on Ethereum's `m/44'/60'/0'/0/n` and TRON's `m/44'/195'/0'/0/n` |
+| Bitcoin | `m/84'/0'/n'/…`, `m/86'/0'/n'/…`, `m/49'/0'/n'/…`, `m/44'/0'/n'/…`; and, in any of the four formats, accounts on paths that are not Bitcoin's own: Ethereum's `m/44'/60'/n'/…` and TRON's `m/44'/195'/n'/…` (*ETH / TRON paths*), BIP-32's own layout `m/n'/…` (Breadwallet, MultiBit HD), Bitcoin Cash's `m/44'/145'/n'/…`, and Samourai's Whirlpool accounts Postmix `m/84'/0'/2147483646'/…` and Premix `m/84'/0'/2147483645'/…` (*Other wallets*). Each with its receiving (`/0/i`) and change (`/1/i`) addresses and a watch-only descriptor |
 | Ethereum | `m/44'/60'/0'/0/n`, `m/44'/60'/n'/0/0`, `m/44'/60'/0'/n` |
 | TRON | `m/44'/195'/0'/0/n`, `m/44'/195'/n'/0/0`, and Ethereum's `m/44'/60'/0'/0/n` |
 | Solana | `m/44'/501'/n'/0'`, `m/44'/501'/n'`, `m/44'/501'`, no path (the first 32 bytes of the seed as the ed25519 secret, as `solana-keygen` does by default), and `m/501'/n'/0/0` derived with BIP-32 on secp256k1, whose private key becomes the ed25519 secret (the old Sollet derivation) |
 
 Two derivations that give the same path for the account shown (for Account 1, `m/44'/60'/0'/0/0` twice) appear once.
 
-**Private keys in the check.** Next to every address the check shows — the main address of each card, Bitcoin's lists of receiving and change addresses, the Bitcoin addresses on the Ethereum and TRON paths, and every address of an Electrum seed — the private key of that address is given, masked until the user asks to see it, with its own copy button. Each is written as the wallets of its network import it:
+On Ethereum's and TRON's paths, a Bitcoin account `m/44'/60'/n'` holds both readings of an Ethereum "Account n+1": MetaMask's (address `#n` of account 1, `m/44'/60'/0'/0/n`) and Ledger Live's (address `#0` of account n+1, `m/44'/60'/n'/0/0`). Each path of *Other wallets* starts in the format its wallets use (Legacy for Breadwallet, MultiBit HD and Bitcoin Cash, Native SegWit for Samourai); the Samourai accounts have a fixed number and no other accounts. The descriptor of an account on any of these paths carries its own key origin, for instance `wpkh([fingerprint/44h/60h/0h]xpub…/0/*)`.
+
+**Private keys in the check.** Next to every address the check shows — the main address of each card, Bitcoin's lists of receiving and change addresses on every derivation, and every address of an Electrum seed — the private key of that address is given, masked until the user asks to see it, with its own copy button. Each is written as the wallets of its network import it:
 
 | Network | Format |
 |---|---|
@@ -250,7 +252,7 @@ Two derivations that give the same path for the account shown (for Account 1, `m
 
 These keys are shown only in Check wallet, for a seed the user types; a wallet being generated shows its public addresses only. The tests check the BIP-84 and BIP-86 published keys and, for every derivation, account, list and Electrum type, that each key gives back its address.
 
-**Finding an address.** Given an address of the seed being checked, the program recognises its network and format from its encoding and checksum, and recomputes addresses until it finds it: every derivation above for accounts 1–10 (Solana, Ethereum and TRON: up to 50 accounts or addresses per derivation), and for Bitcoin the first 50 receiving and change addresses of every account in all four purposes, plus the Ethereum and TRON paths, `m/0'/0/i`, `m/0'/1/i` and `m/0'/0'/i'` — about 4,250 addresses. An address outside this range is reported as not found.
+**Finding an address.** Given an address of the seed being checked, the program recognises its network and format from its encoding and checksum, and recomputes addresses until it finds it: every derivation above for accounts 1–10 (Solana, Ethereum and TRON: up to 50 accounts or addresses per derivation), and for Bitcoin the first 50 receiving and change addresses of every account in all four purposes and on the Ethereum, TRON, BIP-32 and Bitcoin Cash paths, of the two Samourai accounts, plus `m/0'/0'/i'` (Bitcoin Core's own HD layout) — about 8,250 addresses. An address outside this range is reported as not found.
 
 ### 4.3 Address construction
 

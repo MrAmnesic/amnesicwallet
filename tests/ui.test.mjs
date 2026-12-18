@@ -449,7 +449,21 @@ async function run(browser, engine, device) {
     check(await card('btc').locator('.more-list .more-row .pk-value').count() === 10, 'each address of the list has its private key');
     check(change.startsWith(v.change['native/1/1'][0]), 'account 2, first change address');
     await press(card('btc').locator('.der-seg .seg-btn[data-der="cross"]'));
-    check((await card('btc').innerText()).includes(at('btc', "m/44'/60'/0'/0/{n}", 1).addresses.native), "Bitcoin on Ethereum's path");
+    check((await card('btc').locator('.addr-value').innerText()) === at('btc', "m/44'/60'/{n}'/0/0", 1).addresses.native, "Bitcoin on Ethereum's path, account 2");
+    check((await card('btc').locator('.more-list .more-addr').first().innerText()).startsWith(at('btc', "m/44'/60'/{n}'/1/0", 1).addresses.native), "and its first change address");
+    await press(card('btc').locator('.acct-btn[data-acct="-1"]'));
+    check((await card('btc').locator('.more-list .more-row').nth(1).locator('.more-addr').innerText()).includes("m/44'/60'/0'/1/1"), 'the list follows the account');
+    await press(card('btc').locator('.vf-branch .seg-btn[data-c="0"]'));
+    check((await card('btc').locator('.more-list .more-addr').nth(1).innerText()).startsWith(at('btc', "m/44'/60'/0'/0/{n}", 1).addresses.native), "address #1 on Ethereum's path (MetaMask's account 2)");
+    await press(card('btc').locator('.vf-entry .seg-btn[data-entry="trx"]'));
+    await press(card('btc').locator('.vf-fmt .seg-btn[data-fmt="taproot"]'));
+    check((await card('btc').locator('.addr-value').innerText()) === at('btc', "m/44'/195'/0'/0/{n}", 0).addresses.taproot, "Bitcoin Taproot on TRON's path");
+    check((await card('btc').locator('.watch-box').innerText()).includes('tr([') && (await card('btc').locator('.watch-box').innerText()).includes('/44h/195h/0h]'), "a watch-only descriptor for TRON's path");
+    await press(card('btc').locator('.der-seg .seg-btn[data-der="other"]'));
+    check((await card('btc').locator('.addr-value').innerText()) === at('btc', "m/{n}'/0/0", 0).addresses.legacy, 'BRD and MultiBit HD, in their legacy format');
+    await press(card('btc').locator('.vf-entry .seg-btn[data-entry="postmix"]'));
+    check(await card('btc').locator('.acct-btn[data-acct="1"]').isDisabled(), 'a Samourai account has no other accounts');
+    check((await card('btc').locator('.addr-value').innerText()) === at('btc', "m/84'/0'/2147483646'/0/{n}", 0).addresses.native, 'Samourai Postmix');
 
     step = 'Check wallet: finding an address';
     await page.locator('#vf-find').fill(at('eth', "m/44'/60'/0'/{n}", 4).address);

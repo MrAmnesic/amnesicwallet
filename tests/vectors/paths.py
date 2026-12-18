@@ -28,12 +28,16 @@ ACCOUNTS = [0, 1, 4]
 PATHS = {
     'btc': ["m/84'/0'/{n}'/0/0", "m/86'/0'/{n}'/0/0", "m/49'/0'/{n}'/0/0", "m/44'/0'/{n}'/0/0",
             "m/84'/0'/{n}'/1/0", "m/0'/0/{n}", "m/0'/0'/{n}'", "m/84'/0'/2147483646'/0/{n}",
-            "m/84'/0'/2147483645'/0/{n}", "m/44'/145'/{n}'/0/0", "m/44'/60'/0'/0/{n}", "m/44'/195'/0'/0/{n}"],
+            "m/84'/0'/2147483645'/0/{n}", "m/44'/145'/{n}'/0/0", "m/44'/60'/0'/0/{n}", "m/44'/195'/0'/0/{n}",
+            # the paths of other networks and wallets, as Bitcoin accounts: account n, receiving and change
+            "m/44'/60'/{n}'/0/0", "m/44'/195'/{n}'/0/0", "m/44'/60'/{n}'/1/0", "m/{n}'/0/0", "m/0'/1/{n}",
+            "m/84'/0'/2147483646'/1/{n}"],
     'eth': ["m/44'/60'/0'/0/{n}", "m/44'/60'/{n}'/0/0", "m/44'/60'/0'/{n}", "m/44'/0'/0'/0/{n}", "m/44'/195'/0'/0/{n}"],
     'trx': ["m/44'/195'/0'/0/{n}", "m/44'/195'/{n}'/0/0", "m/44'/60'/0'/0/{n}", "m/44'/0'/0'/0/{n}"],
     'sol': ["m/44'/501'/{n}'/0'", "m/44'/501'/{n}'", "m/44'/501'"],
 }
 FORMATS = ['native', 'taproot', 'p2sh', 'legacy']
+DESC = {'native': 'wpkh({})', 'taproot': 'tr({})', 'p2sh': 'sh(wpkh({}))', 'legacy': 'pkh({})'}
 
 
 def btc_bip_utils(pub, fmt):
@@ -112,11 +116,18 @@ for mnemonic, passphrase in SEEDS:
                     path = f"m/{purpose}'/0'/{n}'/{change}/{i}"
                     pub = secp.DerivePath(path).PublicKey().RawCompressed().ToBytes()
                     entry['change'][key].append(btc(pub, root.derive(path).key.get_public_key(), fmt))
+    # watch-only descriptors, with key origin, of accounts on paths that are not Bitcoin's own
+    entry['groupDescriptors'] = {}
+    fp = root.my_fingerprint.hex()
+    for acct_path in ["m/44'/60'/0'", "m/44'/195'/1'", "m/0'", "m/44'/145'/0'", "m/84'/0'/2147483646'"]:
+        xpub = root.derive(acct_path).to_public().to_base58(NET['xpub'])
+        origin = acct_path[1:].replace("'", 'h')
+        entry['groupDescriptors'][acct_path] = {
+            fmt: add_checksum(DESC[fmt].format(f'[{fp}{origin}]{xpub}/0/*')) for fmt in FORMATS}
     out['seeds'].append(entry)
 
 # Account keys as wallets export them, and what they give
 VERSIONS = {'xpub': NET['xpub'], 'ypub': NET['ypub'], 'zpub': NET['zpub']}
-DESC = {'native': 'wpkh({})', 'taproot': 'tr({})', 'p2sh': 'sh(wpkh({}))', 'legacy': 'pkh({})'}
 seed = Bip39SeedGenerator(SEEDS[1][0]).Generate(SEEDS[1][1])
 root = bip32.HDKey.from_seed(seed)
 for purpose, label in [(44, 'xpub'), (49, 'ypub'), (84, 'zpub'), (86, 'xpub'), (60, 'xpub')]:

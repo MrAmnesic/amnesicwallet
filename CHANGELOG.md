@@ -5,6 +5,25 @@ Notable changes are recorded here, one entry per published version.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.0] — 2026-12
+
+### Added
+- **Every Bitcoin derivation of Check wallet is a full account.** The
+  Bitcoin addresses on Ethereum's and TRON's paths now work like the four
+  formats: the account's next addresses and its change addresses, each
+  with its private key, a QR code and a watch-only descriptor for Sparrow
+  or Electrum. The path and the format are chosen on two rows of their
+  own. Account *n* is `m/44'/60'/(n−1)'`, so the list of account 1 also
+  holds MetaMask's and TronLink's later accounts (address #1 is their
+  account 2), and Ledger Live's account 2 is account 2 here.
+- **Other wallets.** A new Bitcoin derivation for wallets that follow none
+  of BIP-44, 49, 84 or 86: Breadwallet (BRD) and MultiBit HD (`m/n'/…`,
+  BIP-32's own layout), Bitcoin Cash's path (`m/44'/145'/n'/…`, where
+  bitcoin sent by mistake to a Bitcoin Cash legacy address ends up), and
+  Samourai's Whirlpool Postmix and Premix accounts. *Find the path of an
+  address* also searches all of them, accounts 1 to 10, receiving and
+  change.
+
 ## [2.3.2] — 2026-12
 
 ### Changed

@@ -142,7 +142,7 @@ Here is a derivation path explained:
 
 **Not every wallet counts accounts the same way.** “Account 2” in MetaMask is the second address of the first branch (`m/44'/60'/0'/0/1`); in Ledger Live it is a branch of its own (`m/44'/60'/1'/0/0`). Same words, different addresses.
 
-**How to find a missing address.** In *Check wallet*, every network has its own account number (− and +) and a button for each derivation path that gives a different address — for Bitcoin the four formats, and also Bitcoin addresses on the paths of Ethereum and TRON. Bitcoin also shows its change addresses. Or paste the address into *Find the path of an address*: the page looks for it among the addresses of your words and tells you its account and path. If you only have the account's public key (xpub, ypub or zpub), *A public key only* shows its addresses without typing any secret word.
+**How to find a missing address.** In *Check wallet*, every network has its own account number (− and +) and a button for each derivation path that gives a different address — for Bitcoin the four formats, Bitcoin addresses on the paths of Ethereum and TRON, and the paths of wallets that follow none of the usual ones (Breadwallet, MultiBit HD, Samourai's Whirlpool accounts, Bitcoin Cash's path). Every Bitcoin derivation also lists the next addresses and the change addresses, each with its private key, and gives a watch-only descriptor. Or paste the address into *Find the path of an address*: the page looks for it among the addresses of your words and tells you its account and path. If you only have the account's public key (xpub, ypub or zpub), *A public key only* shows its addresses without typing any secret word.
 
 ---
 

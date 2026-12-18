@@ -493,17 +493,29 @@ group('Derivation paths — every known path, account and network (bip_utils / e
     for (const account of [0, 1, 4]) {
       for (const chain of ['btc', 'eth', 'trx', 'sol']) {
         for (const d of DERIVATIONS[chain]) {
+          if (d.group) {
+            for (const e of d.group) {
+              for (const fmt of ['native', 'taproot', 'p2sh', 'legacy']) {
+                const r = deriveWith(seed, chain, d.id, account, { entry: e.id, fmt });
+                const acct = e.account === undefined ? account : 0;
+                eq(r.account, acct, `${d.id}/${e.id}: account used`);
+                eq(r.entry.id, e.id, `${d.id}/${e.id}: path chosen`);
+                eq(r.path, `${e.base}/${e.account === undefined ? account : e.account}'/0/0`, `${d.id}/${e.id}: path`);
+                eq(r.acctPath, r.path.slice(0, -4), `${d.id}/${e.id}: account path`);
+                const w = v.paths.find(x => x.chain === 'btc' && x.path === r.path);
+                if (w) { eq(r.address, w.addresses[fmt], `BTC ${fmt} on ${r.path}`); n++; }
+                else check(e.account !== undefined, `${r.path} has an independent value`);
+              }
+            }
+            const first = deriveWith(seed, chain, d.id, account);
+            eq(first.entry.id, d.group[0].id, `${d.id}: the first path by default`);
+            eq(first.fmt, d.group[0].fmt || 'native', `${d.id}: the format of its wallets by default`);
+            eq(deriveWith(seed, chain, d.id, account, { entry: 'nope', fmt: 'nope' }).entry.id, d.group[0].id, `${d.id}: an unknown path or format falls back`);
+            continue;
+          }
           const r = deriveWith(seed, chain, d.id, account);
           const acct = hasAccounts(d) ? account : 0;
           eq(r.account, acct, `${chain}/${d.id}: account used`);
-          if (d.cross) {
-            d.cross.forEach((c, k) => {
-              const w = v.paths.find(x => x.chain === 'btc' && x.template === c.path && x.account === acct);
-              check(!!w, `${c.path} has an independent value`);
-              r.cross[k].addresses.forEach(a => { eq(a.address, w.addresses[a.format], `BTC ${a.format} on ${r.cross[k].path}`); n++; });
-            });
-            continue;
-          }
           let want;
           if (d.path === null) want = v.solSeedBytes;
           else if (d.id === 'sollet') want = v.solSollet[String(acct)];
@@ -515,6 +527,7 @@ group('Derivation paths — every known path, account and network (bip_utils / e
           }
           eq(r.address, want, `${chain}/${d.id} account ${account + 1}`); n++;
           eq(r.path, fillPath(d.path, acct), `${chain}/${d.id} path`);
+          if (chain === 'btc') { eq(r.fmt, d.fmt, `btc/${d.id} format`); eq(r.acctPath, r.path.slice(0, -4), `btc/${d.id} account path`); }
         }
       }
     }
@@ -522,7 +535,9 @@ group('Derivation paths — every known path, account and network (bip_utils / e
     eq(derivationChoices('eth', 1).map(x => x.label).join(' '), "m/44'/60'/0'/0/1 m/44'/60'/1'/0/0 m/44'/60'/0'/1", 'Ethereum, account 2: three different paths');
     eq(derivationChoices('trx', 0).length, 2, 'TRON, account 1: two different paths');
     eq(derivationChoices('sol', 0).map(x => x.label).join(' '), "m/44'/501'/0'/0' m/44'/501'/0' m/44'/501'/0'/0/0 m/44'/501' No path m/501'/0'/0/0", 'Solana: every path, by its path');
-    eq(derivationChoices('btc', 2).map(x => x.label).join(', '), 'Native SegWit, Taproot, Nested SegWit, Legacy, ETH / TRON paths', 'Bitcoin: the formats by name');
+    eq(derivationChoices('btc', 2).map(x => x.label).join(', '), 'Native SegWit, Taproot, Nested SegWit, Legacy, ETH / TRON paths, Other wallets', 'Bitcoin: the formats by name');
+    check(!hasAccounts(DERIVATIONS.btc.find(d => d.id === 'other'), DERIVATIONS.btc.find(d => d.id === 'other').group.find(e => e.id === 'postmix')), 'a Samourai account has no other accounts');
+    check(hasAccounts(DERIVATIONS.btc.find(d => d.id === 'cross')), 'the Ethereum and TRON paths have accounts');
     check(!hasAccounts(DERIVATIONS.sol.find(d => d.id === 'root')) && !hasAccounts(DERIVATIONS.sol.find(d => d.id === 'none')), 'single-address derivations have no accounts');
     throws(() => deriveWith(seed, 'eth', 'nope', 0), 'an unknown derivation is refused');
 
@@ -533,6 +548,13 @@ group('Derivation paths — every known path, account and network (bip_utils / e
       [v.change['taproot/0/0'][4], "m/86'/0'/0'/0/4"],
       [v.change['legacy/1/0'][2], "m/44'/0'/1'/0/2"],
       [v.paths.find(x => x.chain === 'btc' && x.path === "m/44'/60'/0'/0/1").addresses.native, "m/44'/60'/0'/0/1"],
+      [v.paths.find(x => x.chain === 'btc' && x.path === "m/44'/195'/4'/0/0").addresses.taproot, "m/44'/195'/4'/0/0"],
+      [v.paths.find(x => x.chain === 'btc' && x.path === "m/44'/60'/1'/1/0").addresses.p2sh, "m/44'/60'/1'/1/0"],
+      [v.paths.find(x => x.chain === 'btc' && x.path === "m/0'/1/4").addresses.legacy, "m/0'/1/4"],
+      [v.paths.find(x => x.chain === 'btc' && x.path === "m/44'/145'/1'/0/0").addresses.legacy, "m/44'/145'/1'/0/0"],
+      [v.paths.find(x => x.chain === 'btc' && x.path === "m/84'/0'/2147483646'/1/4").addresses.native, "m/84'/0'/2147483646'/1/4"],
+      [v.paths.find(x => x.chain === 'btc' && x.path === "m/84'/0'/2147483645'/0/1").addresses.native, "m/84'/0'/2147483645'/0/1"],
+      [v.paths.find(x => x.chain === 'btc' && x.path === "m/0'/0'/4'").addresses.native, "m/0'/0'/4'"],
       [v.paths.find(x => x.chain === 'btc' && x.path === "m/84'/0'/4'/0/0").addresses.p2sh, "m/84'/0'/4'/0/0"],
       [v.paths.find(x => x.chain === 'eth' && x.path === "m/44'/60'/4'/0/0").address, "m/44'/60'/4'/0/0"],
       [v.paths.find(x => x.chain === 'eth' && x.path === "m/44'/60'/0'/4").address.toLowerCase(), "m/44'/60'/0'/4"],
@@ -575,6 +597,25 @@ group('Derivation paths — every known path, account and network (bip_utils / e
     eq(acct2.path, "m/84'/0'/1'", 'account 2 xpub path');
     check(acct2.descriptor.includes("/84h/0h/1h]"), 'account 2 descriptor carries its origin');
     eq(addressesFromXpub(acct2.xpub, 'native', 0, 0, 1)[0].address, v.change['native/1/0'][0], 'account 2 xpub gives account 2 addresses');
+
+    // Accounts on the paths of other networks and wallets: their addresses, change and descriptors
+    const onPath = (p, fmt) => v.paths.find(x => x.chain === 'btc' && x.path === p).addresses[fmt];
+    for (const [acctPath, change, tplIdx] of [["m/44'/60'/0'", 0, [0, 1, 4]], ["m/44'/195'/0'", 0, [0, 1, 4]], ["m/0'", 1, [0, 1, 4]],
+      ["m/84'/0'/2147483646'", 0, [0, 1, 4]], ["m/84'/0'/2147483646'", 1, [0, 1, 4]], ["m/84'/0'/2147483645'", 0, [0, 1, 4]]]) {
+      for (const fmt of ['native', 'taproot', 'p2sh', 'legacy']) {
+        const many = deriveBTCMany(master, fmt, 0, 5, change, 7, true, acctPath);   // the account number is ignored
+        for (const i of tplIdx) { eq(many[i].address, onPath(`${acctPath}/${change}/${i}`, fmt), `BTC ${fmt} at ${acctPath}/${change}/${i}`); n++; }
+        eq(many[2].path, `${acctPath}/${change}/2`, `path of the list at ${acctPath}`);
+      }
+    }
+    for (const [acctPath, want] of Object.entries(v.groupDescriptors)) {
+      for (const [fmt, desc] of Object.entries(want)) {
+        const info = btcAccountInfo(seed, fmt, 9, acctPath);
+        eq(info.descriptor, desc, `descriptor of ${acctPath}, ${fmt}`); n++;
+        eq(info.path, acctPath, `xpub path ${acctPath}`);
+        eq(addressesFromXpub(info.xpub, fmt, 0, 0, 1)[0].address, onPath(`${acctPath}/0/0`, fmt), `xpub of ${acctPath} gives its addresses`);
+      }
+    }
   }
   // The default account 1 is exactly what earlier versions showed
   for (const v of ADDR.seeds) {
@@ -604,7 +645,8 @@ group('Derivation paths — reading and refusing');
   throws(() => deriveAll(seed, ['btc'], 'native', 2 ** 31), 'an account beyond the hardened range is refused');
   throws(() => deriveAll(seed, ['btc'], 'native', 1.5), 'a fractional account is refused');
   for (const chain of Object.keys(DERIVATIONS)) {
-    DERIVATIONS[chain].forEach(d => (d.cross || [d]).forEach(x => check(x.path === null || parsePath(fillPath(x.path, 3)) !== null, `${chain} derivation ${x.path} is a valid path`)));
+    DERIVATIONS[chain].forEach(d => (d.group ? d.group.map(e => ({ path: `${e.base}/${e.account ?? 3}'/0/0` })) : [d])
+      .forEach(x => check(x.path === null || parsePath(fillPath(x.path, 3)) !== null, `${chain} derivation ${x.path} is a valid path`)));
   }
   eq(JSON.stringify(addressKind('bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu')), '{"chain":"btc","format":"native"}', 'kind: native');
   eq(addressKind('bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr').format, 'taproot', 'kind: taproot');
@@ -822,11 +864,15 @@ group('Private keys — beside each address of the check');
     for (const account of [0, 3]) {
       for (const chain of ['btc', 'eth', 'trx', 'sol']) {
         for (const d of DERIVATIONS[chain]) {
-          const r = deriveWith(seed, chain, d.id, account);
-          if (d.cross) {
-            for (const x of r.cross) for (const a of x.addresses) { eq(addrFrom('btc', x.privateKey, a.format), a.address, `cross ${x.path} ${a.format}`); n++; }
+          if (d.group) {
+            for (const e of d.group) for (const fmt of ['native', 'taproot', 'p2sh', 'legacy']) {
+              const r = deriveWith(seed, chain, d.id, account, { entry: e.id, fmt });
+              eq(addrFrom('btc', r.privateKey, fmt), r.address, `${d.id} ${r.path} ${fmt}`); n++;
+              for (const a of deriveBTCMany(HDKey.fromMasterSeed(seed), fmt, 0, 3, 1, 0, true, r.acctPath)) { eq(addrFrom('btc', a.privateKey, fmt), a.address, `${fmt} ${a.path}`); n++; }
+            }
             continue;
           }
+          const r = deriveWith(seed, chain, d.id, account);
           if (chain === 'btc') eq(addrFrom('btc', r.privateKey, d.fmt), r.address, `btc/${d.id}`);
           else if (chain === 'sol') eq(addrFrom('sol', r.privateKey), r.address, `sol/${d.id}`);
           else {

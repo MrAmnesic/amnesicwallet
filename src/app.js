@@ -1075,7 +1075,7 @@ let vfSelected = ['btc'];
 /* One card per network, each with its own account, derivation and list. */
 function newVfCards() {
   return {
-    btc: { acct: 0, der: 'native', extra: null, change: 0 },
+    btc: { acct: 0, der: 'native', extra: null, change: 0, entry: {}, fmt: {} },   // entry, fmt: per group
     eth: { acct: 0, der: 'std' },
     trx: { acct: 0, der: 'std' },
     sol: { acct: 0, der: 'std' },
@@ -1094,16 +1094,18 @@ function computeVfCard(id) {
   // has no button of its own: select that one (the address is the same).
   if (!derivationChoices(id, c.acct).some(x => x.id === c.der)) {
     const mine = deriveWith(vfSeed, id, c.der, c.acct).path;
-    const twin = derivationChoices(id, c.acct).find(x => !x.derivation.cross && deriveWith(vfSeed, id, x.id, c.acct).path === mine);
+    const twin = derivationChoices(id, c.acct).find(x => !x.derivation.group && deriveWith(vfSeed, id, x.id, c.acct).path === mine);
     if (twin) c.der = twin.id;
   }
-  const r = deriveWith(vfSeed, id, c.der, c.acct);
-  const d = r.derivation;
-  if (id === 'btc' && d.fmt) {
+  const r = id === 'btc'
+    ? deriveWith(vfSeed, id, c.der, c.acct, { entry: c.entry[c.der], fmt: c.fmt[c.der] })
+    : deriveWith(vfSeed, id, c.der, c.acct);
+  if (id === 'btc') {
+    // Every Bitcoin derivation is an account: its other addresses, its change, its descriptor
     const master = HDKey.fromMasterSeed(new Uint8Array(vfSeed));
-    if (c.extra) c.extra = deriveBTCMany(master, d.fmt, 0, c.extra.length, c.change, c.acct, true);
-    r.watch = btcAccountInfo(vfSeed, d.fmt, c.acct);
-  } else if (id === 'btc') c.extra = null;
+    if (c.extra) c.extra = deriveBTCMany(master, r.fmt, 0, c.extra.length, c.change, 0, true, r.acctPath);
+    r.watch = btcAccountInfo(vfSeed, r.fmt, 0, r.acctPath);
+  }
   return r;
 }
 
@@ -1165,7 +1167,7 @@ function vfCardHTML(id) {
   const c = vfCards[id];
   const r = vfResults[id];
   const d = r.derivation;
-  const single = !hasAccounts(d);
+  const single = !hasAccounts(d, r.entry);
   const head = `
     <div class="address-header"><span class="addr-icon">${chainLogo(chain.id, 36)}</span>
       <div class="address-header-text"><strong>${escapeHtml(chain.name)}</strong>
@@ -1178,24 +1180,21 @@ function vfCardHTML(id) {
       <strong class="acct-num">${single ? '—' : c.acct + 1}</strong>
       <button class="btn btn-outline acct-btn" data-acct="1" ${single ? 'disabled' : ''} aria-label="Next account">+</button>
     </div>
-    ${single ? '<p class="hint" style="text-align:center;margin-top:4px">This derivation gives a single address: it has no accounts.</p>' : ''}
+    ${single ? `<p class="hint" style="text-align:center;margin-top:4px">${d.group
+      ? 'This account has a number of its own: there are no other accounts.'
+      : 'This derivation gives a single address: it has no accounts.'}</p>` : ''}
     <div class="seg der-seg${id === 'btc' ? '' : ' der-paths'}">
       ${derivationChoices(id, c.acct).map(x => `<button class="seg-btn ${x.id === c.der ? 'seg-active' : ''}" data-der="${x.id}">${escapeHtml(x.label)}</button>`).join('')}
     </div>
-    ${d.used ? `<p class="hint" style="margin:8px 0 4px">${escapeHtml(d.used)}</p>` : '<div style="height:8px"></div>'}`;
-
-  if (d.cross) {
-    return head + r.cross.map(x => `
-      <div class="ap-row">
-        <div class="ap-top"><span class="detail-label">Derivation path</span><code class="path-value">${escapeHtml(x.path)}</code></div>
-        <div class="hint">${escapeHtml(x.used)}</div>
-        <div class="detail-label" style="margin-top:4px">Private key — the same for all four formats</div>
-        ${privKeyHTML(x.privateKey, true)}
-        ${x.addresses.map(a => `
-          <div class="more-row"><span class="ap-fmt">${escapeHtml(BTC_FORMATS[a.format].label)}</span>
-            <code class="more-addr">${escapeHtml(a.address)}</code>${copyButton(a.address)}</div>`).join('')}
-      </div>`).join('');
-  }
+    ${d.used ? `<p class="hint" style="margin:8px 0 4px">${escapeHtml(d.used)}</p>` : '<div style="height:8px"></div>'}
+    ${d.group ? `
+      <div class="seg der-seg-sub vf-entry">
+        ${d.group.map(e => `<button class="seg-btn ${e.id === r.entry.id ? 'seg-active' : ''}" data-entry="${e.id}">${escapeHtml(e.label)}</button>`).join('')}
+      </div>
+      <div class="seg der-seg-sub vf-fmt">
+        ${Object.values(BTC_FORMATS).map(f => `<button class="seg-btn ${f.id === r.fmt ? 'seg-active' : ''}" data-fmt="${f.id}">${escapeHtml(f.label)}</button>`).join('')}
+      </div>
+      <p class="hint" style="margin:8px 0 4px">${escapeHtml(r.entry.used)}</p>` : ''}`;
 
   const btcList = id === 'btc' ? `
     <div class="btc-more">
@@ -1250,13 +1249,11 @@ function renderVfCard(id) {
   el.innerHTML = vfCardHTML(id);
   const r = vfResults[id];
   const c = vfCards[id];
-  if (!r.cross) {
-    (async () => {
-      const q = document.getElementById('vfqr-' + id);
-      try { if (q) q.innerHTML = `<img src="${await generateQR(r.address)}" alt="QR" />`; }
-      catch (_) { if (q) q.innerHTML = '<span class="qr-error">QR error</span>'; }
-    })();
-  }
+  (async () => {
+    const q = document.getElementById('vfqr-' + id);
+    try { if (q) q.innerHTML = `<img src="${await generateQR(r.address)}" alt="QR" />`; }
+    catch (_) { if (q) q.innerHTML = '<span class="qr-error">QR error</span>'; }
+  })();
   wireCopyButtons(el);
   const redo = () => {
     try { vfResults[id] = computeVfCard(id); } catch (e) { showToast('Error: ' + e.message, 'error'); return; }
@@ -1268,17 +1265,25 @@ function renderVfCard(id) {
   el.querySelectorAll('.der-seg .seg-btn').forEach(b => b.addEventListener('click', () => {
     c.der = b.dataset.der; redo();
   }));
-  const fmt = r.derivation.fmt;
+  el.querySelectorAll('.vf-entry .seg-btn').forEach(b => b.addEventListener('click', () => {
+    c.entry[c.der] = b.dataset.entry;
+    delete c.fmt[c.der];        // each path starts in the format its wallets use
+    redo();
+  }));
+  el.querySelectorAll('.vf-fmt .seg-btn').forEach(b => b.addEventListener('click', () => {
+    c.fmt[c.der] = b.dataset.fmt; redo();
+  }));
+  const { fmt, acctPath } = r;
   const master = () => HDKey.fromMasterSeed(new Uint8Array(vfSeed));
   el.querySelector('.vf-more')?.addEventListener('click', () => {
-    c.extra = deriveBTCMany(master(), fmt, 0, 10, c.change, c.acct, true); renderVfCard(id);
+    c.extra = deriveBTCMany(master(), fmt, 0, 10, c.change, 0, true, acctPath); renderVfCard(id);
   });
   el.querySelector('.vf-more2')?.addEventListener('click', () => {
-    c.extra = c.extra.concat(deriveBTCMany(master(), fmt, c.extra.length, 10, c.change, c.acct, true)); renderVfCard(id);
+    c.extra = c.extra.concat(deriveBTCMany(master(), fmt, c.extra.length, 10, c.change, 0, true, acctPath)); renderVfCard(id);
   });
   el.querySelectorAll('.vf-branch .seg-btn').forEach(b => b.addEventListener('click', () => {
     c.change = +b.dataset.c;
-    c.extra = deriveBTCMany(master(), fmt, 0, Math.max(10, c.extra ? c.extra.length : 10), c.change, c.acct, true);
+    c.extra = deriveBTCMany(master(), fmt, 0, Math.max(10, c.extra ? c.extra.length : 10), c.change, 0, true, acctPath);
     renderVfCard(id);
   }));
 }
@@ -3992,7 +3997,7 @@ function renderGuideFaq() {
           <p><strong>What does the apostrophe mean?</strong> It indicates a <em>hardened</em> derivation, that is a reinforced one. Without it, anyone holding an extended public key and a single child private key could work back to the parent key. The apostrophe closes that road. That's why the first three levels always have it.</p>
           <p><strong>Why it concerns you.</strong> If you import the seed elsewhere and the addresses don't match (particularly with Bitcoin, which has several formats), it is almost always the path that differs — not the seed. It's the reason why a Legacy wallet and a Native SegWit one, though born from the same words, show completely different addresses: they simply sit on different branches of the same tree.</p>
           <p><strong>Not every wallet counts accounts the same way.</strong> “Account 2” in MetaMask is the second address of the first branch (<code>m/44'/60'/0'/0/1</code>); in Ledger Live it is a branch of its own (<code>m/44'/60'/1'/0/0</code>). Same words, different addresses.</p>
-          <p><strong>How to find a missing address.</strong> In <em>Check wallet</em>, every network has its own account number (− and +) and a button for each derivation path that gives a different address — for Bitcoin the four formats, and also Bitcoin addresses on the paths of Ethereum and TRON. Bitcoin also shows its change addresses. Or paste the address into <em>Find the path of an address</em>: the page looks for it among the addresses of your words and tells you its account and path. If you only have the account's public key (xpub, ypub or zpub), <em>A public key only</em> shows its addresses without typing any secret word.</p>
+          <p><strong>How to find a missing address.</strong> In <em>Check wallet</em>, every network has its own account number (− and +) and a button for each derivation path that gives a different address — for Bitcoin the four formats, Bitcoin addresses on the paths of Ethereum and TRON, and the paths of wallets that follow none of the usual ones (Breadwallet, MultiBit HD, Samourai's Whirlpool accounts, Bitcoin Cash's path). Every Bitcoin derivation also lists the next addresses and the change addresses, each with its private key, and gives a watch-only descriptor. Or paste the address into <em>Find the path of an address</em>: the page looks for it among the addresses of your words and tells you its account and path. If you only have the account's public key (xpub, ypub or zpub), <em>A public key only</em> shows its addresses without typing any secret word.</p>
         </div></details>
 
         <details class="faq" id="g-evm"><summary>🔗 One Ethereum address for many networks</summary><div class="faq-body">

@@ -408,9 +408,13 @@ export function btcAddressFromPubkey(pubkey, format) {
   return bech32.encode('bc', [0x00, ...bech32.toWords(hash160(pubkey))]);
 }
 
-/* Account numbers start from 0 here; the interface shows them as 1, 2, 3… */
-export function btcPath(format, index, change = 0, account = 0) {
-  return `m/${BTC_FORMATS[format].purpose}'/0'/${account}'/${change}/${index}`;
+/* Account numbers start from 0 here; the interface shows them as 1, 2, 3…
+   acctPath, when given, is the account's own path (for instance
+   "m/44'/60'/0'", a Bitcoin wallet on Ethereum's path), in place of the
+   one of the format's BIP. */
+export const btcAccountPath = (format, account = 0) => `m/${BTC_FORMATS[format].purpose}'/0'/${account}'`;
+export function btcPath(format, index, change = 0, account = 0, acctPath = null) {
+  return `${acctPath || btcAccountPath(format, account)}/${change}/${index}`;
 }
 
 function fingerprintHex(node) {
@@ -432,10 +436,10 @@ export function deriveBTC(master, format, index = 0, account = 0) {
 
 /* change = 1 gives the change addresses, where wallets send what is left
    of a payment. withKeys adds each address's private key (WIF). */
-export function deriveBTCMany(master, format, from, count, change = 0, account = 0, withKeys = false) {
+export function deriveBTCMany(master, format, from, count, change = 0, account = 0, withKeys = false, acctPath = null) {
   const out = [];
   for (let i = from; i < from + count; i++) {
-    const path = btcPath(format, i, change, account);
+    const path = btcPath(format, i, change, account, acctPath);
     const node = master.derive(path);
     const entry = { index: i, path, address: btcAddressFromPubkey(node.publicKey, format) };
     if (withKeys) entry.privateKey = toWIF(node.privateKey);
@@ -479,13 +483,14 @@ export function descriptorChecksum(desc) {
 export const withChecksum = (desc) => `${desc}#${descriptorChecksum(desc)}`;
 
 /* Account xpub and descriptor, for watch-only monitoring. */
-export function btcAccountInfo(seed, format, account = 0) {
+export function btcAccountInfo(seed, format, account = 0, path = null) {
   const master = HDKey.fromMasterSeed(new Uint8Array(seed));
   const f = BTC_FORMATS[format] || BTC_FORMATS.native;
-  const acctPath = `m/${f.purpose}'/0'/${account}'`;
+  const acctPath = path || btcAccountPath(f.id, account);
   const acct = master.derive(acctPath);
   const fp = fingerprintHex(master);
-  const key = `[${fp}/${f.purpose}h/0h/${account}h]${acct.publicExtendedKey}/0/*`;
+  const origin = acctPath.slice(1).replace(/'/g, 'h');
+  const key = `[${fp}${origin}]${acct.publicExtendedKey}/0/*`;
   const body = { native: `wpkh(${key})`, taproot: `tr(${key})`, p2sh: `sh(wpkh(${key}))`, legacy: `pkh(${key})` }[f.id];
   return { xpub: acct.publicExtendedKey, path: acctPath, fingerprint: fp, descriptor: withChecksum(body), format: f };
 }
@@ -621,6 +626,11 @@ function secpAddress(pubkey, chain, btcFormat) {
 /* The derivations offered for each network, as the check shows them:
    one button each. {n} is the account chosen on screen (0 = "Account 1").
    A derivation without {n} gives a single address.
+   A Bitcoin derivation with a group is a button for paths that are not
+   Bitcoin's own, each chosen on its own row and read as the account of a
+   Bitcoin wallet: base/n'/change/i, in any of the four formats. A path with
+   an account of its own (account) has no other accounts; fmt is the format
+   its wallets use.
    Sources: BIP-44/49/84/86, and the wallets' own documentation (Phantom
    lists the Solana and Ethereum paths it supports). */
 export const DERIVATIONS = {
@@ -629,10 +639,22 @@ export const DERIVATIONS = {
     { id: 'taproot', label: 'Taproot',           fmt: 'taproot', path: "m/86'/0'/{n}'/0/0", used: 'BIP-86' },
     { id: 'p2sh',    label: 'Nested SegWit', fmt: 'p2sh',    path: "m/49'/0'/{n}'/0/0", used: 'BIP-49' },
     { id: 'legacy',  label: 'Legacy',            fmt: 'legacy',  path: "m/44'/0'/{n}'/0/0", used: 'BIP-44' },
-    { id: 'cross',   label: 'ETH / TRON paths',  cross: [
-      { path: "m/44'/60'/0'/0/{n}",  used: "Ethereum's path" },
-      { path: "m/44'/195'/0'/0/{n}", used: "TRON's path" },
+    { id: 'cross',   label: 'ETH / TRON paths',  group: [
+      { id: 'eth', label: "Ethereum's path", base: "m/44'/60'",
+        used: "Ethereum's path. Account 2 of MetaMask, Trust Wallet and most Ethereum wallets is address #1 of account 1 here; account 2 of Ledger Live is account 2 here" },
+      { id: 'trx', label: "TRON's path",     base: "m/44'/195'",
+        used: "TRON's path. Account 2 of TronLink and most TRON wallets is address #1 of account 1 here" },
     ], used: 'Bitcoin addresses made on the paths of Ethereum and TRON, where funds can end up when a wallet mixes up networks' },
+    { id: 'other',   label: 'Other wallets',     group: [
+      { id: 'bip32',   label: 'BRD, MultiBit HD', base: 'm', fmt: 'legacy',
+        used: "The layout of BIP-32 itself, m/account'/0/i, followed by Breadwallet (BRD) and MultiBit HD instead of BIP-44. BRD's bc1q… addresses are on the same path" },
+      { id: 'bch',     label: 'Bitcoin Cash path', base: "m/44'/145'", fmt: 'legacy',
+        used: "Bitcoin Cash's path. A Bitcoin Cash legacy address (1…) looks the same as a Bitcoin one: bitcoin sent to it by mistake is on this path" },
+      { id: 'postmix', label: 'Samourai Postmix', base: "m/84'/0'", account: 2147483646, fmt: 'native',
+        used: 'The account where Samourai Wallet and Sparrow keep coins after a Whirlpool mix' },
+      { id: 'premix',  label: 'Samourai Premix',  base: "m/84'/0'", account: 2147483645, fmt: 'native',
+        used: 'The account where Samourai Wallet and Sparrow keep coins waiting to be mixed in Whirlpool' },
+    ], used: 'Bitcoin wallets that do not follow BIP-44, 49, 84 or 86' },
   ],
   eth: [
     { id: 'std',     path: "m/44'/60'/0'/0/{n}" },
@@ -655,7 +677,10 @@ export const DERIVATIONS = {
 };
 
 export const fillPath = (tpl, account) => (tpl === null ? null : tpl.replace(/\{n\}/g, String(account)));
-export const hasAccounts = (d) => (d.cross ? true : d.path !== null && d.path.includes('{n}'));
+/* For a group, whether its path entry (by default the first) has accounts. */
+export const hasAccounts = (d, entry = null) => (d.group
+  ? (entry || d.group[0]).account === undefined
+  : d.path !== null && d.path.includes('{n}'));
 
 /* The derivation buttons of a network for one account. Without a name of
    their own, they are labelled with the path itself; two derivations that
@@ -665,8 +690,8 @@ export function derivationChoices(chain, account = 0) {
   const seen = new Set();
   const out = [];
   for (const d of DERIVATIONS[chain] || []) {
-    const path = d.cross ? null : fillPath(d.path, hasAccounts(d) ? account : 0);
-    const key = d.cross ? d.id : (path === null ? 'none' : path);
+    const path = d.group ? null : fillPath(d.path, hasAccounts(d) ? account : 0);
+    const key = d.group ? d.id : (path === null ? 'none' : path);
     if (seen.has(key)) continue;
     seen.add(key);
     out.push({ id: d.id, label: d.label || path, derivation: d });
@@ -691,26 +716,27 @@ function privateKeyAt(seed, chain, d, path) {
   return HDKey.fromMasterSeed(new Uint8Array(seed)).derive(pathToString(parsePath(path))).privateKey;
 }
 
-/* The address shown for one derivation of one network and account.
-   For Bitcoin's 'cross' derivation, the addresses on each foreign path in
-   all four formats. */
-export function deriveWith(seed, chain, derivationId, account = 0) {
+/* The address shown for one derivation of one network and account: the
+   first receiving address. For a Bitcoin group, opts.entry chooses its path
+   (by default the first) and opts.fmt the format (by default the entry's,
+   or Native SegWit). A Bitcoin result has acctPath and fmt, which give the
+   account's other addresses (deriveBTCMany) and its watch-only descriptor
+   (btcAccountInfo). */
+export function deriveWith(seed, chain, derivationId, account = 0, opts = {}) {
   if (!Number.isInteger(account) || account < 0 || account >= 0x80000000) throw new Error('invalid account');
   const d = (DERIVATIONS[chain] || []).find(x => x.id === derivationId);
   if (!d) throw new Error('unknown derivation');
-  const acct = hasAccounts(d) ? account : 0;
-  if (d.cross) {
-    const master = HDKey.fromMasterSeed(new Uint8Array(seed));
-    return {
-      derivation: d, account: acct,
-      cross: d.cross.map(c => {
-        const path = fillPath(c.path, acct);
-        const node = master.derive(pathToString(parsePath(path)));
-        return { path, used: c.used, privateKey: toWIF(node.privateKey),
-          addresses: Object.keys(BTC_FORMATS).map(f => ({ format: f, address: btcAddressFromPubkey(node.publicKey, f) })) };
-      }),
-    };
+  if (d.group) {
+    const entry = d.group.find(e => e.id === opts.entry) || d.group[0];
+    const acct = hasAccounts(d, entry) ? account : 0;
+    const fmt = BTC_FORMATS[opts.fmt] ? opts.fmt : (entry.fmt || 'native');
+    const acctPath = `${entry.base}/${entry.account === undefined ? acct : entry.account}'`;
+    const path = `${acctPath}/0/0`;
+    const node = HDKey.fromMasterSeed(new Uint8Array(seed)).derive(path);
+    return { derivation: d, entry, account: acct, fmt, acctPath, path,
+      address: btcAddressFromPubkey(node.publicKey, fmt), privateKey: toWIF(node.privateKey) };
   }
+  const acct = hasAccounts(d) ? account : 0;
   const path = fillPath(d.path, acct);
   let address;
   if (chain === 'sol' && d.secp) address = secpSolAddress(seed, path);
@@ -718,7 +744,9 @@ export function deriveWith(seed, chain, derivationId, account = 0) {
   const priv = privateKeyAt(seed, chain, d, path);
   const privateKey = privateKeyText(chain, priv);
   priv.fill(0);
-  return { derivation: d, account: acct, path, address, privateKey };
+  const out = { derivation: d, account: acct, path, address, privateKey };
+  if (chain === 'btc') { out.fmt = d.fmt; out.acctPath = btcAccountPath(d.fmt, acct); }
+  return out;
 }
 
 /* ════════════════════════════════════════════════════════════════
@@ -781,14 +809,25 @@ export function* findAddress(seed, text) {
         }
       }
     }
-    for (const base of ["m/44'/60'/0'/0", "m/44'/195'/0'/0", "m/0'/0", "m/0'/1"]) {
-      jobs.push({ size: SEARCH_INDEXES, run: () => {
-        const branch = master.derive(base);
-        for (let i = 0; i < SEARCH_INDEXES; i++) {
-          if (same(btcAddressFromPubkey(branch.deriveChild(i).publicKey, fmt))) return { path: `${base}/${i}`, index: i };
+    // The paths of the groups (Ethereum, TRON, other wallets), as Bitcoin accounts
+    for (const d of DERIVATIONS.btc.filter(x => x.group)) {
+      for (const e of d.group) {
+        const accounts = e.account === undefined ? [...Array(SEARCH_ACCOUNTS).keys()] : [e.account];
+        for (const a of accounts) {
+          for (const change of [0, 1]) {
+            jobs.push({ size: SEARCH_INDEXES, run: () => {
+              const base = `${e.base}/${a}'/${change}`;
+              const branch = master.derive(base);
+              for (let i = 0; i < SEARCH_INDEXES; i++) {
+                if (same(btcAddressFromPubkey(branch.deriveChild(i).publicKey, fmt))) {
+                  return { path: `${base}/${i}`, account: e.account === undefined ? a : undefined, change, index: i, note: `${d.label}: ${e.label}` };
+                }
+              }
+              return null;
+            } });
+          }
         }
-        return null;
-      } });
+      }
     }
     jobs.push({ size: SEARCH_INDEXES, run: () => {
       for (let i = 0; i < SEARCH_INDEXES; i++) {
